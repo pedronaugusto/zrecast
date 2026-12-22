@@ -314,20 +314,21 @@ dtStatus HostCompressor::decompress(const unsigned char* compressed,
 }
 
 HostTileCacheAlloc::HostTileCacheAlloc(const ZrcTileCacheAllocator* hooks)
-    : hooks_(hooks) {}
+    : supplied_(hooks != nullptr),
+      hooks_(hooks != nullptr ? *hooks : ZrcTileCacheAllocator()) {}
 
 void HostTileCacheAlloc::reset() {
-  if (hooks_ != nullptr && hooks_->reset != nullptr) hooks_->reset(hooks_->user);
+  if (supplied_ && hooks_.reset != nullptr) hooks_.reset(hooks_.user);
 }
 
 void* HostTileCacheAlloc::alloc(const size_t size) {
-  if (hooks_ != nullptr) return hooks_->allocate(hooks_->user, size);
+  if (supplied_) return hooks_.allocate(hooks_.user, size);
   return dtAlloc(size, DT_ALLOC_TEMP);
 }
 
 void HostTileCacheAlloc::free(void* ptr) {
-  if (hooks_ != nullptr) {
-    hooks_->deallocate(hooks_->user, ptr);
+  if (supplied_) {
+    hooks_.deallocate(hooks_.user, ptr);
     return;
   }
   dtFree(ptr);

@@ -554,11 +554,10 @@ class HostCompressor : public dtTileCacheCompressor {
 };
 
 /// A caller's ZrcTileCacheAllocator, or upstream's own default when the
-/// caller supplied none.
-///
-/// The default's alloc and free already reach dtAlloc and dtFree, which is the
-/// seam zrcSetAllocator installs, so a NULL allocator is already a host's
-/// allocator. Only `reset` is a capability the default does not offer.
+/// caller supplied none, which reaches the one zrcSetAllocator installs
+/// through dtAlloc and dtFree and has no `reset`. The hooks are copied: a
+/// handle made with them keeps calling them long after the caller's struct is
+/// gone.
 class HostTileCacheAlloc : public dtTileCacheAlloc {
  public:
   explicit HostTileCacheAlloc(const ZrcTileCacheAllocator* hooks);
@@ -568,7 +567,8 @@ class HostTileCacheAlloc : public dtTileCacheAlloc {
   void free(void* ptr) override;
 
  private:
-  const ZrcTileCacheAllocator* hooks_;
+  bool supplied_;
+  ZrcTileCacheAllocator hooks_;
 };
 
 /// A caller's ZrcTileCacheMeshProcess, narrowed: the caller sees only the

@@ -3146,6 +3146,141 @@ test "any bytes as a compressed layer are refused, or decompress and build whole
     try shakedown.check(std.testing.allocator, &seeds, anyLayer, .{});
 }
 
+/// A flat, walkable layer of `width` by `height` cells of a metre, every cell
+/// connected to its neighbours on the grid, at (`x`, `y`) of a grid of tiles
+/// that size.
+fn openLayer(x: i32, y: i32, width: u8, height: u8) !zrecast.Serialized {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    const n = @as(usize, width) * height;
+    const heights = try gpa.alloc(u8, n);
+    defer gpa.free(heights);
+    const areas = try gpa.alloc(u8, n);
+    defer gpa.free(areas);
+    const cons = try gpa.alloc(u8, n);
+    defer gpa.free(cons);
+    @memset(heights, 0);
+    @memset(areas, zrecast.area_walkable);
+    for (cons, 0..) |*con, i| con.* = onGrid(0xf, i % width, i / width, width, height);
+    const w: f32 = @floatFromInt(width);
+    const h: f32 = @floatFromInt(height);
+    const at = [3]f32{ @as(f32, @floatFromInt(x)) * w, 0, @as(f32, @floatFromInt(y)) * h };
+    var codec = StoreCodec.compressor();
+    return zrecast.buildTileCacheLayer(&codec, .{
+        .tile_x = x,
+        .tile_y = y,
+        .tile_layer = 0,
+        .bmin = at,
+        .bmax = .{ at[0] + w, 1, at[2] + h },
+        .height_min = 0,
+        .height_max = 1,
+        .width = width,
+        .height = height,
+        .min_x = 0,
+        .max_x = width - 1,
+        .min_z = 0,
+        .max_z = height - 1,
+    }, heights, areas, cons, &failure);
+}
+
+/// The parameters of a cache of `openLayer`s of one size.
+fn openParams(width: u8, height: u8, max_tiles: i32) zrecast.TileCacheParams {
+    return .{
+        .origin = .{ 0, 0, 0 },
+        .cell_size = 1,
+        .cell_height = 1,
+        .width = width,
+        .height = height,
+        .walkable_height = 2,
+        .walkable_radius = 0,
+        .walkable_climb = 1,
+        .max_simplification_error = 0,
+        .max_tiles = max_tiles,
+        .max_obstacles = 16,
+    };
+}
+
+/// A tile cache allocator over the testing allocator, counting its blocks.
+const ScratchHooks = struct {
+    live: usize = 0,
+    allocations: usize = 0,
+    resets: usize = 0,
+
+    fn allocator(self: *ScratchHooks) zrecast.Allocator {
+        return .{ .user = self, .reset = reset, .allocate = allocate, .deallocate = deallocate };
+    }
+
+    fn reset(user: ?*anyopaque) callconv(.c) void {
+        const self: *ScratchHooks = @ptrCast(@alignCast(user.?));
+        self.resets += 1;
+    }
+
+    fn allocate(user: ?*anyopaque, size: usize) callconv(.c) ?*anyopaque {
+        const self: *ScratchHooks = @ptrCast(@alignCast(user.?));
+        const block = std.testing.allocator.alignedAlloc(u8, .@"16", size + 16) catch return null;
+        std.mem.bytesAsValue(usize, block[0..@sizeOf(usize)]).* = block.len;
+        self.live += 1;
+        self.allocations += 1;
+        return block.ptr + 16;
+    }
+
+    fn deallocate(user: ?*anyopaque, block: ?*anyopaque) callconv(.c) void {
+        const self: *ScratchHooks = @ptrCast(@alignCast(user.?));
+        const payload: [*]align(16) u8 = @ptrCast(@alignCast(block orelse return));
+        const start = payload - 16;
+        const len = std.mem.bytesAsValue(usize, start[0..@sizeOf(usize)]).*;
+        self.live -= 1;
+        std.testing.allocator.free(@as([]align(16) u8, @alignCast(start[0..len])));
+    }
+};
+
+test "every object made with a tile cache allocator keeps its hooks, not the caller's struct" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+
+    var scratch: ScratchHooks = .{};
+    const bytes = try openLayer(0, 0, 8, 8);
+    defer bytes.deinit();
+    var codec = StoreCodec.compressor();
+
+    // Each object is made with a struct that is gone, and overwritten, before
+    // the object is used and destroyed.
+    var hooks = scratch.allocator();
+    const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, &hooks, .init(bytes.bytes), &failure);
+    hooks = .{};
+    {
+        defer layer.deinit();
+        try layer.buildRegions(1, &failure);
+        hooks = scratch.allocator();
+        const contours = try zrecast.TileCacheContourSet.init(&hooks, layer, 1, 0, &failure);
+        hooks = .{};
+        defer contours.deinit();
+        hooks = scratch.allocator();
+        const polys = try zrecast.TileCachePolyMesh.init(&hooks, contours, &failure);
+        hooks = .{};
+        defer polys.deinit();
+        try std.testing.expect(scratch.live > 0);
+        try std.testing.expect((try polys.info(&failure)).poly_count > 0);
+    }
+    try std.testing.expectEqual(@as(usize, 0), scratch.live);
+
+    hooks = scratch.allocator();
+    const cache = try zrecast.TileCache.init(openParams(8, 8, 4), &codec, &hooks, .{ .process = WalkableFlags.process }, &failure);
+    hooks = .{};
+    defer cache.deinit();
+    const mesh = try zrecast.NavMesh.initTiled(.{ .origin = .{ 0, 0, 0 }, .extent_max = .{ 8, 1, 8 }, .tile_world_size = 8, .tile_count_x = 1, .tile_count_z = 1 }, 4, 256, &failure);
+    defer mesh.deinit();
+    const ref = try cache.addTile(.init(bytes.bytes), &failure);
+    const before = scratch.allocations;
+    try cache.buildNavMeshTile(ref, mesh, &failure);
+    _ = try cache.addBoxObstacle(.{ 2, -1, 2 }, .{ 4, 2, 4 }, &failure);
+    while (!try cache.update(mesh, &failure)) {}
+    try std.testing.expect(scratch.allocations > before);
+    try std.testing.expectEqual(@as(usize, 2), scratch.resets);
+    try std.testing.expectEqual(@as(usize, 0), scratch.live);
+}
+
 test "an obstacle touching more tiles than the cache can track is refused" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;

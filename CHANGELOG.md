@@ -360,6 +360,10 @@ not express, so a port has the reason and not only the diff.
   leaves that one field in the order it was, so an image converted for a
   machine of the other byte order gave every id back reversed there. The build
   applies the fix to a copy of upstream (`patches/recastnavigation`).
+- A tile cache's, a layer's, a contour set's and a tile-cache polygon mesh's
+  `Allocator` is copied. The object kept a pointer into the stack of the call
+  that made it, so any `Allocator` but null was a use after free from the next
+  call on.
 
 ## [0.1.1] - 2026-09-04
 

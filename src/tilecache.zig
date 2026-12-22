@@ -189,7 +189,8 @@ fn toCCompressor(compressor: *const Compressor, storage: *c.TileCacheCompressor)
 ///
 /// `null` selects upstream's own default, which forwards to the allocator
 /// `setAllocator` installs and whose reset does nothing. A host supplying
-/// one gets a linear arena per tile instead.
+/// one gets a linear arena per tile instead. The struct is copied; what `user`
+/// names must outlive every object made with it.
 pub const Allocator = struct {
     user: ?*anyopaque = null,
     /// Called once at the start of every tile rebuild, before any

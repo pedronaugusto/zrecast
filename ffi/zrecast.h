@@ -3064,6 +3064,11 @@ typedef struct ZrcTileCacheCompressor {
 /// installs and its reset does nothing, which is what NULL selects here. A
 /// host supplying one gets a linear arena per tile instead, which is what the
 /// seam exists for.
+///
+/// The struct is copied, so it need not outlive the call it is passed to. The
+/// hooks and what `user` names must outlive every object made with them: a
+/// layer, a contour set or a polygon mesh gives its memory back through them
+/// when it is destroyed.
 typedef struct ZrcTileCacheAllocator {
   void* user;
   /// Called once at the start of every tile rebuild, before any allocation.
