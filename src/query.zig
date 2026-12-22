@@ -815,10 +815,9 @@ fn NavMeshQueryOf(comptime access: c.Access) type {
             return .{ .point = point, .over_poly = over_poly != c.c_false };
         }
 
-        /// Closest point on `ref`'s boundary to `pos`, which is the polygon
-        /// itself when `pos` is outside it and the projection onto its edge
-        /// otherwise. Cheaper than `closestPointOnPoly` and does not consult the
-        /// detail mesh, so the height it reports is the polygon's own.
+        /// `pos` itself when it is over `ref`, seen from above, else the
+        /// closest point on `ref`'s boundary to it. Cheaper than `closestPointOnPoly` and does not consult the
+        /// detail mesh: the height is `pos`'s own inside, the edge's outside.
         pub fn closestPointOnPolyBoundary(self: Self, ref: PolyRef, pos: Vec3, failure: *err.Failure) err.Error!Vec3 {
             var point: Vec3 = undefined;
             try err.check(failure, .closest_point_on_poly_boundary, c.zrcClosestPointOnPolyBoundary(self.handle, ref, &pos, &point));
@@ -988,7 +987,7 @@ fn NavMeshQueryOf(comptime access: c.Access) type {
                 self.handle,
                 ref,
                 filter.handle,
-                // A [2]Vec3 is four tightly packed floats, the same memory Detour
+                // A [2]Vec3 is six tightly packed floats, the same memory Detour
                 // wants for a segment's two endpoints.
                 flat.partsMut(f32, out_verts).ptr,
                 if (out_refs.len == 0) null else out_refs.ptr,

@@ -175,8 +175,8 @@ fn NavMeshOf(comptime access: c.Access) type {
             return c.reported(u32, c.zrcNavMeshTileCount(self.handle));
         }
 
-        /// Every tile stacked at a grid position, across all layers, lowest
-        /// first, and how many are resident there in total.
+        /// Every tile stacked at a grid position, across all layers, the
+        /// last added first, and how many are resident there in total.
         ///
         /// `out` receives however many fit and the total is always the return value,
         /// so a short buffer is not a failure; an empty `out` asks only for the
@@ -229,7 +229,7 @@ fn NavMeshOf(comptime access: c.Access) type {
         /// The area id of one polygon, 0 to `max_areas - 1`.
         ///
         /// The area is what a query filter charges to cross the polygon, through
-        /// `Filter.area_cost`; the flags are what it admits or refuses outright.
+        /// `QueryFilter.setAreaCost`; the flags are what it admits or refuses outright.
         /// Both are per polygon and both are a write into the tile the reference
         /// names, so a world can change shape without being re-cooked.
         pub fn polyArea(self: Self, ref: c.PolyRef, failure: *err.Failure) err.Error!i32 {

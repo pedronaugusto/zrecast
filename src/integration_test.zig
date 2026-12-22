@@ -3455,6 +3455,61 @@ test "a layer's areas are ones a polygon can carry" {
     }
 }
 
+test "what the documents say of an order, a limit and a boundary point holds" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    var codec = StoreCodec.compressor();
+    const cache = try zrecast.TileCache.init(openParams(8, 8, 2), &codec, null, .{ .process = WalkableFlags.process }, &failure);
+    defer cache.deinit();
+    const mesh = try zrecast.NavMesh.initTiled(.{ .origin = .{ 0, 0, 0 }, .extent_max = .{ 8, 1, 8 }, .tile_world_size = 8, .tile_count_x = 1, .tile_count_z = 1 }, 2, 256, &failure);
+    defer mesh.deinit();
+
+    // Two layers of one position, the upper one added first: both lookups
+    // answer the last added first.
+    const bytes = try openLayer(0, 0, 8, 8);
+    defer bytes.deinit();
+    const upper = try gpa.dupe(u8, bytes.bytes);
+    defer gpa.free(upper);
+    // The layer follows the magic, the version and the position.
+    std.mem.bytesAsValue(i32, upper[16..20]).* = 1;
+    const first = try cache.addTile(.init(upper), &failure);
+    const second = try cache.addTile(.init(bytes.bytes), &failure);
+    var layers: [2]zrecast.CompressedTileRef = undefined;
+    try std.testing.expectEqual(@as(usize, 2), try cache.tilesAt(0, 0, &layers, &failure));
+    try std.testing.expectEqualSlices(zrecast.CompressedTileRef, &.{ second, first }, &layers);
+    try cache.buildNavMeshTile(first, mesh, &failure);
+    try cache.buildNavMeshTile(second, mesh, &failure);
+    var tiles: [2]zrecast.TileRef = undefined;
+    try std.testing.expectEqual(@as(usize, 2), try mesh.tileRefsAt(0, 0, &tiles, &failure));
+    try std.testing.expectEqual(try mesh.tileRefAt(0, 0, 0, &failure), tiles[0]);
+    try std.testing.expectEqual(try mesh.tileRefAt(0, 0, 1, &failure), tiles[1]);
+
+    // Over the polygon a point is its own answer, height and all; beside it,
+    // the answer is on the edge.
+    const query = try zrecast.NavMeshQuery.init(mesh, 64, &failure);
+    defer query.deinit();
+    const filter = try zrecast.QueryFilter.initDefault(&failure);
+    defer filter.deinit();
+    const poly = (try query.findNearestPoly(.{ 4, 0, 4 }, .{ 1, 2, 1 }, filter, &failure)).ref.?;
+    try std.testing.expectEqual([3]f32{ 4, 5, 4 }, try query.closestPointOnPolyBoundary(poly, .{ 4, 5, 4 }, &failure));
+    const beside = try query.closestPointOnPolyBoundary(poly, .{ 20, 5, 4 }, &failure);
+    try std.testing.expectEqual(@as(f32, 8), beside[0]);
+    try std.testing.expect(beside[1] < 5);
+
+    // The queue takes 64 requests between updates, a removal being one.
+    const obstacle = try cache.addBoxObstacle(.{ 2, -1, 2 }, .{ 4, 2, 4 }, &failure);
+    for (1..64) |_| try cache.removeObstacle(obstacle, &failure);
+    try std.testing.expectError(error.BufferTooSmall, cache.removeObstacle(obstacle, &failure));
+    try std.testing.expectError(error.BufferTooSmall, cache.addCylinderObstacle(.{ 4, 0, 4 }, 1, 1, &failure));
+
+    // A path queue searches with no fewer than four nodes.
+    try std.testing.expectError(error.InvalidArgument, zrecast.PathQueue.init(mesh, 1, 3, &failure));
+    const queue = try zrecast.PathQueue.init(mesh, 1, 4, &failure);
+    queue.deinit();
+}
+
 /// The parameters of a cache of `openLayer`s of one size.
 fn openParams(width: u8, height: u8, max_tiles: i32) zrecast.TileCacheParams {
     return .{

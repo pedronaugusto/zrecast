@@ -315,8 +315,7 @@ pub const Crowd = struct {
     /// Sends the agent to `position` inside polygon `poly`.
     ///
     /// Planned during the next `update`, so the agent's target state is
-    /// `.requesting` until then. `poly` of 0 is `error.InvalidArgument` rather
-    /// than a way to clear the target; that is `resetMoveTarget`.
+    /// `.requesting` until then. To clear the target, `resetMoveTarget`.
     pub fn requestMoveTarget(
         self: Crowd,
         ref: AgentRef,
@@ -464,8 +463,8 @@ fn ProximityGridOf(comptime access: c.Access) type {
             return .{ .handle = handle };
         }
 
-        /// Destroying the grid a crowd handed back does nothing: it belongs to the
-        /// crowd.
+        /// Of a grid made by `init` only: the one a crowd lends is the crowd's,
+        /// and this on it does not compile.
         pub fn deinit(self: Self) void {
             comptime c.ownedOnly(access);
             c.zrcProximityGridDestroy(self.handle);
@@ -1196,8 +1195,8 @@ fn PathQueueOf(comptime access: c.Access) type {
 
         /// `max_path_size` is the longest path one request may return and
         /// `max_search_nodes` the pool each search gets; a crowd uses 256 and
-        /// 4096. Both are `[1, 65535]`. `navmesh` is borrowed and must outlive the
-        /// queue.
+        /// 4096. They are `[1, 65535]` and `[4, 65535]`. `navmesh` is borrowed
+        /// and must outlive the queue.
         pub fn init(
             navmesh: NavMesh,
             max_path_size: u32,
@@ -1214,8 +1213,8 @@ fn PathQueueOf(comptime access: c.Access) type {
             return .{ .handle = handle };
         }
 
-        /// Destroying the queue a crowd handed back does nothing: it belongs to
-        /// the crowd.
+        /// Of a queue made by `init` only: the one a crowd lends is the crowd's,
+        /// and this on it does not compile.
         pub fn deinit(self: Self) void {
             comptime c.ownedOnly(access);
             c.zrcPathQueueDestroy(self.handle);

@@ -158,9 +158,9 @@ pub const Compressor = struct {
         max_compressed_size: i32,
         out_compressed_size: *i32,
     ) callconv(.c) c.Result = null,
-    /// `compressed_size` arrives already checked to be positive: upstream
-    /// computes it as a subtraction that goes negative for a short buffer,
-    /// which would otherwise reach this hook as a raw int.
+    /// `compressed_size` is never negative: upstream computes it as a subtraction
+    /// that a short buffer takes below zero, and it is checked before this hook.
+    /// It is 0 for a layer that is a header alone.
     decompress: ?*const fn (
         user: ?*anyopaque,
         compressed: [*]const u8,
@@ -328,7 +328,7 @@ pub const TileCache = struct {
         return ref.get();
     }
 
-    /// Every layer stacked at (`tile_x`, `tile_y`), lowest first, copied
+    /// Every layer stacked at (`tile_x`, `tile_y`), the last added first, copied
     /// into `out`. Returns how many exist in total, whether or not every
     /// one fit; compare it against `out.len` to see whether a larger
     /// buffer is needed, the same rule `pipeline.Heightfield.column`
@@ -372,8 +372,8 @@ pub const TileCache = struct {
     /// appears in the navmesh once `update` has rebuilt every tile it touches.
     ///
     /// `error.BufferTooSmall` when it overlaps more than `c.max_touched_tiles`
-    /// tiles, so split it; `error.NavMeshFull` when every obstacle slot is taken.
-    /// See docs/design.md, Known upstream behaviour: `dtTileCache::queryTiles`.
+    /// tiles, so split it, or when 64 additions and removals already wait for
+    /// an `update`; `error.NavMeshFull` when every obstacle slot is taken.
     pub fn addCylinderObstacle(
         self: TileCache,
         position: [3]f32,
@@ -415,7 +415,8 @@ pub const TileCache = struct {
 
     /// Queues an obstacle's removal. The reference stays resolvable until
     /// `update` has rebuilt every tile it touched, and only then does its
-    /// salt turn over.
+    /// salt turn over. `error.BufferTooSmall` when 64 additions and removals
+    /// already wait for an `update`.
     pub fn removeObstacle(self: TileCache, ref: ObstacleRef, failure: *err.Failure) err.Error!void {
         try err.check(failure, .tile_cache_remove_obstacle, c.zrcTileCacheRemoveObstacle(self.handle, ref));
     }

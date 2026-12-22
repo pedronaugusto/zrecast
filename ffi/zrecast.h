@@ -1541,7 +1541,8 @@ ZRC_API ZrcResult zrcNavMeshTileRefAt(const ZrcNavMesh* navmesh, int32_t tile_x,
                                       int32_t tile_z, int32_t tile_layer,
                                       ZrcTileRef* out_ref);
 
-/// Every tile stacked at a grid position, across all layers, lowest first.
+/// Every tile stacked at a grid position, across all layers, the last added
+/// first.
 ///
 /// `zrcNavMeshTileRefAt` answers for one named layer; this answers when a host
 /// does not know how many layers are there. A tile cache is what stacks them:
@@ -2669,11 +2670,11 @@ ZRC_API ZrcResult zrcClosestPointOnPoly(const ZrcNavMeshQuery* query,
                                         float* out_point,
                                         ZrcBool* out_over_poly);
 
-/// Closest point on `ref`'s boundary to `pos`, which is the polygon itself
-/// when `pos` is outside it and the projection onto its edge otherwise.
+/// `pos` itself when it is over `ref`, seen from above, else the closest point
+/// on `ref`'s boundary to it.
 ///
-/// Cheaper than zrcClosestPointOnPoly and does not consult the detail mesh, so
-/// the height it reports is the polygon's own.
+/// Cheaper than zrcClosestPointOnPoly and does not consult the detail mesh: the
+/// height is `pos`'s own inside, the edge's outside.
 ZRC_API ZrcResult zrcClosestPointOnPolyBoundary(const ZrcNavMeshQuery* query,
                                                 ZrcPolyRef ref,
                                                 const float* pos,
@@ -3063,10 +3064,10 @@ typedef struct ZrcTileCacheCompressor {
   ZrcResult (*compress)(void* user, const uint8_t* buffer, int32_t buffer_size,
                         uint8_t* compressed, int32_t max_compressed_size,
                         int32_t* out_compressed_size);
-  /// `compressed_size` is what the caller stored, and is checked to be
-  /// positive before it reaches here: upstream computes it as a subtraction
-  /// that goes negative for a short buffer and hands the result over as an
-  /// int. See docs/design.md.
+  /// `compressed_size` is what the caller stored, and is checked not
+  /// to be negative before it reaches here: upstream computes it as a
+  /// subtraction that goes below zero for a short buffer. It is 0 for a layer
+  /// that is a header alone. See docs/design.md.
   ZrcResult (*decompress)(void* user, const uint8_t* compressed,
                           int32_t compressed_size, uint8_t* buffer,
                           int32_t max_buffer_size, int32_t* out_size);
@@ -3203,7 +3204,7 @@ ZRC_API ZrcResult zrcTileCacheTileAt(const ZrcTileCache* cache, int32_t tile_x,
                                      int32_t tile_y, int32_t tile_layer,
                                      ZrcCompressedTileRef* out_ref);
 
-/// Every layer stacked at (`tile_x`, `tile_y`), lowest first. `*out_count` is
+/// Every layer stacked at (`tile_x`, `tile_y`), the last added first. `*out_count` is
 /// how many exist, whether or not they fit; ZRC_ERR_BUFFER_TOO_SMALL when
 /// they do not.
 ZRC_API ZrcResult zrcTileCacheTilesAt(const ZrcTileCache* cache,
@@ -3296,7 +3297,7 @@ ZRC_API ZrcResult zrcTileCacheObstacleRefAt(const ZrcTileCache* cache,
 /// fix. See docs/design.md.
 ///
 /// ZRC_ERR_NAVMESH_FULL when every obstacle slot is taken, and
-/// ZRC_ERR_BUFFER_TOO_SMALL when the request queue is full. Upstream reports
+/// ZRC_ERR_BUFFER_TOO_SMALL when the queue of 64 requests is full. Upstream reports
 /// the first as DT_OUT_OF_MEMORY, which a host would read as an allocator
 /// failure; it is the cache being full, and the cache was created for
 /// `max_obstacles`.
@@ -3322,6 +3323,8 @@ ZRC_API ZrcResult zrcTileCacheAddOrientedBoxObstacle(ZrcTileCache* cache,
 /// zrcTileCacheUpdate has rebuilt every tile it touched, and only then does
 /// its salt turn over — after which zrcTileCacheObstacleInfo answers
 /// ZRC_ERR_NOT_FOUND for it rather than reporting an empty slot.
+/// ZRC_ERR_BUFFER_TOO_SMALL when 64 additions and removals already wait for an
+/// update.
 ZRC_API ZrcResult zrcTileCacheRemoveObstacle(ZrcTileCache* cache,
                                              ZrcObstacleRef ref);
 
