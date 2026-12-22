@@ -745,10 +745,12 @@ ZrcResult zrcCrowdUpdate(ZrcCrowd* crowd, float dt, ZrcCrowdAgentDebug* debug) {
       // Upstream's own idx names a position in the active-agent snapshot
       // update() builds this frame (DetourCrowd.cpp:1066, 1136, 1302), not a
       // pool slot: counted here as how many lower slots are currently active,
-      // the same order getActiveAgents packs that snapshot in.
+      // the same order getActiveAgents packs that snapshot in. Active is
+      // upstream's word, not a live serial: an agent removed mid-crossing is
+      // in the snapshot until it lands.
       int32_t position = 0;
       for (int32_t i = 0; i < slot; ++i) {
-        if (crowd->serial[i] != 0) ++position;
+        if (crowd->impl->getAgent(i)->active) ++position;
       }
       native_debug.idx = position;
     }

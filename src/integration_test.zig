@@ -8529,12 +8529,27 @@ test "an agent removed mid-jump does not carry the next agent with it" {
     }
     try std.testing.expect(crossing);
 
+    // A debug view of a third agent, in a later slot, walking somewhere.
+    const walker = try crowd.addAgent(fixture.start, crowdAgentParams(0.6), &failure);
+    const goal = try world.query.findNearestPoly(fixture.goal, search_extents, world.filter, &failure);
+    try crowd.requestMoveTarget(walker, goal.ref.?, goal.point, &failure);
+
     // Removed mid-crossing. Upstream's own removeAgent frees the slot here and
     // leaves the traversal live in a parallel array update() walks by slot, so
     // the next agent added would resume it — its position overwritten every
     // frame by a lerp between the two endpoints above.
     try crowd.removeAgent(jumper, &failure);
     try expectRefusal(zrecast.Error.NotFound, &failure, crowd.agent(jumper, &failure));
+
+    // The jumper is still in upstream's list of active agents, before the
+    // walker, whose view must stay the walker's.
+    const samples = try zrecast.AvoidanceDebug.init(256, &failure);
+    defer samples.deinit();
+    var debug = zrecast.CrowdAgentDebug{ .agent = walker, .samples = samples };
+    try std.testing.expectEqual([3]f32{ 0, 0, 0 }, debug.opt_end);
+    for (0..4) |_| try crowd.updateDebug(1.0 / 60.0, &debug, &failure);
+    try std.testing.expect(!std.meta.eql([3]f32{ 0, 0, 0 }, debug.opt_end));
+    try crowd.removeAgent(walker, &failure);
 
     const settler = try crowd.addAgent(fixture.start, crowdAgentParams(0.6), &failure);
     const placed = (try crowd.agent(settler, &failure)).position;

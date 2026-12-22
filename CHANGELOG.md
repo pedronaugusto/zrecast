@@ -403,6 +403,9 @@ not express, so a port has the reason and not only the diff.
 - `CrowdNeighbour.agent` names the agent the last update found. After that
   agent was removed it named nothing that could ever have been live, and once
   its slot was taken it named the newcomer, at the old one's distance.
+- `Crowd.updateDebug` records the agent it was asked for while another,
+  removed in the middle of an off-mesh connection, is still crossing. It
+  recorded the agent before it.
 
 ## [0.1.1] - 2026-09-04
 
