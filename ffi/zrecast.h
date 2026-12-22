@@ -3349,12 +3349,15 @@ ZRC_API ZrcResult zrcTileCacheQueryTiles(const ZrcTileCache* cache,
 /// The tiles go into `navmesh` through Detour directly, without the image
 /// validation zrcNavMeshAddTile applies; what is checked instead is where a
 /// host's data enters: the layer, the creation parameters, and the fields the
-/// mesh-process callback may write.
+/// mesh-process callback may write. ZRC_ERR_INVALID_ARGUMENT when the cache holds a layer outside the grid
+/// `navmesh` was created with, whichever tile is due.
 ZRC_API ZrcResult zrcTileCacheUpdate(ZrcTileCache* cache, ZrcNavMesh* navmesh,
                                      ZrcBool* out_up_to_date);
 
 /// Rebuilds one named tile immediately, outside the update loop — how a host
 /// commits a layer it has just added without waiting for an obstacle.
+/// ZRC_ERR_INVALID_ARGUMENT when it lies outside the grid `navmesh` was
+/// created with.
 ZRC_API ZrcResult zrcTileCacheBuildNavMeshTile(ZrcTileCache* cache,
                                                ZrcCompressedTileRef ref,
                                                ZrcNavMesh* navmesh);
@@ -3385,6 +3388,9 @@ ZRC_API ZrcResult zrcTileCacheBuildNavMeshTilesAt(ZrcTileCache* cache,
 
 /// A layer's identity and extent, as it crosses into and out of compression.
 typedef struct ZrcTileCacheLayerHeader {
+  /// The grid position, which becomes the navmesh tile's own.
+  /// [Limit: 0 <= tile_x, tile_y <= ZRC_MAX_TILE_COORD,
+  /// 0 <= tile_layer <= ZRC_MAX_TILE_LAYER]
   int32_t tile_x;
   int32_t tile_y;
   int32_t tile_layer;

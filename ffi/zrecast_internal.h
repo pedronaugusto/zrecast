@@ -1052,12 +1052,16 @@ struct ZrcNavMesh {
 };
 
 /// A live tile cache: upstream's object, the three interfaces it borrows for
-/// its whole lifetime, and the navmesh grid a rebuilt tile has to land in.
+/// its whole lifetime, and the grid its layers reach, which a navmesh they are
+/// built into has to cover.
 struct ZrcTileCache {
   dtTileCache* impl;
   zrc::HostCompressor compressor;
   zrc::HostTileCacheAlloc allocator;
   zrc::HostMeshProcess mesh_process;
+  /// The furthest grid position of any layer the cache holds, -1 for none.
+  int32_t last_tile_x;
+  int32_t last_tile_y;
 };
 
 /// One decompressed layer, and the allocator that owns its buffer.

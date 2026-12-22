@@ -102,6 +102,12 @@ ZrcResult ValidateLayerHeader(const ZrcTileCacheLayerHeader& header) {
       header.height_max > 0xffff) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
+  // The bounds every navmesh tile is held to, since that is what it becomes.
+  if (header.tile_x < 0 || header.tile_x > ZRC_MAX_TILE_COORD ||
+      header.tile_y < 0 || header.tile_y > ZRC_MAX_TILE_COORD ||
+      header.tile_layer < 0 || header.tile_layer > ZRC_MAX_TILE_LAYER) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   if (header.min_x < 0 || header.min_x > header.max_x ||
       header.max_x >= header.width) {
     return ZRC_ERR_INVALID_ARGUMENT;
@@ -193,6 +199,27 @@ const dtTileCacheObstacle* ResidentObstacleByRef(dtTileCache& cache,
       cache.getObstacleByRef(static_cast<dtObstacleRef>(ref));
   if (ob == nullptr || ob->state == DT_OBSTACLE_EMPTY) return nullptr;
   return ob;
+}
+
+/// Whether the grid `navmesh` was made for has the position (tile_x, tile_y).
+/// Upstream adds a tile wherever its header says.
+/// See docs/design.md, Known upstream behaviour: dtTileCache::buildNavMeshTile.
+bool GridHasTile(const ZrcNavMesh& navmesh, int32_t tile_x, int32_t tile_y) {
+  return tile_x >= 0 && tile_x < navmesh.tile_count_x && tile_y >= 0 &&
+         tile_y < navmesh.tile_count_z;
+}
+
+/// Recounts how far the cache's layers reach, after one was removed.
+void RemeasureExtent(ZrcTileCache* cache) {
+  const dtTileCache& tc = *cache->impl;
+  cache->last_tile_x = -1;
+  cache->last_tile_y = -1;
+  for (int i = 0; i < tc.getTileCount(); ++i) {
+    const dtCompressedTile* tile = tc.getTile(i);
+    if (tile == nullptr || tile->header == nullptr) continue;
+    cache->last_tile_x = dtMax(cache->last_tile_x, tile->header->tx);
+    cache->last_tile_y = dtMax(cache->last_tile_y, tile->header->ty);
+  }
 }
 
 /// Occupied obstacle slots, counted by inspection — dtTileCache keeps no
@@ -471,6 +498,8 @@ ZrcResult zrcTileCacheCreate(const ZrcTileCacheParams* params,
       zrc::HostCompressor(*compressor),
       zrc::HostTileCacheAlloc(allocator),
       zrc::HostMeshProcess(mesh_process, mesh_process_user),
+      -1,
+      -1,
   };
 
   handle->impl = dtAllocTileCache();
@@ -596,6 +625,8 @@ ZrcResult zrcTileCacheAddTile(ZrcTileCache* cache, const void* data, size_t size
     zrc::Free(copy);
     return zrc::ResultFromStatus(status);
   }
+  cache->last_tile_x = dtMax(cache->last_tile_x, header.tx);
+  cache->last_tile_y = dtMax(cache->last_tile_y, header.ty);
   if (out_ref != nullptr) *out_ref = static_cast<ZrcCompressedTileRef>(ref);
   return ZRC_OK;
 }
@@ -628,6 +659,7 @@ ZrcResult zrcTileCacheRemoveTile(ZrcTileCache* cache, ZrcCompressedTileRef ref,
     zrc::Free(copy);
     return zrc::ResultFromStatus(status);
   }
+  RemeasureExtent(cache);
 
   if (out_data != nullptr) *out_data = copy;
   if (out_size != nullptr) *out_size = copy_size;
@@ -912,6 +944,11 @@ ZrcResult zrcTileCacheUpdate(ZrcTileCache* cache, ZrcNavMesh* navmesh,
       navmesh->impl == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
+  // Which tile this rebuilds is upstream's to pick, so all of them must fit.
+  if (cache->last_tile_x >= navmesh->tile_count_x ||
+      cache->last_tile_y >= navmesh->tile_count_z) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   cache->mesh_process.ClearLastResult();
   bool up_to_date = false;
   const dtStatus status = cache->impl->update(0.f, navmesh->impl, &up_to_date);
@@ -931,8 +968,10 @@ ZrcResult zrcTileCacheBuildNavMeshTile(ZrcTileCache* cache, ZrcCompressedTileRef
   // (DetourTileCache.cpp:662-663). Resolving through getTileByRef first —
   // which bounds correctly — keeps this call from ever reaching that off-by-
   // one with an out-of-range index.
-  if (ResidentCompressedTileByRef(*cache->impl, ref) == nullptr) {
-    return ZRC_ERR_NOT_FOUND;
+  const dtCompressedTile* tile = ResidentCompressedTileByRef(*cache->impl, ref);
+  if (tile == nullptr) return ZRC_ERR_NOT_FOUND;
+  if (!GridHasTile(*navmesh, tile->header->tx, tile->header->ty)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
   }
   cache->mesh_process.ClearLastResult();
   const dtStatus status =
@@ -947,6 +986,7 @@ ZrcResult zrcTileCacheBuildNavMeshTilesAt(ZrcTileCache* cache, int32_t tile_x,
       navmesh->impl == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
+  if (!GridHasTile(*navmesh, tile_x, tile_y)) return ZRC_ERR_INVALID_ARGUMENT;
   // Every ref this drives comes from upstream's own getTilesAt at (tile_x,
   // tile_y), not from a caller, so the off-by-one buildNavMeshTile guards
   // above does not apply here.

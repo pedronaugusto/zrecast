@@ -433,11 +433,11 @@ pub const TileCache = struct {
     }
 
     /// Processes queued obstacle requests and rebuilds one tile, returning
-    /// whether the whole cache is now up to date.
+    /// whether the whole cache is now up to date: call it until it is,
+    /// spending as much of a frame on it as affordable.
     ///
-    /// This is the throttle rather than a batch API: call it in a loop
-    /// until it answers `true`, spending as much of a frame on it as
-    /// affordable.
+    /// `error.InvalidArgument` when the cache holds a layer
+    /// outside the grid `navmesh` was made with.
     pub fn update(self: TileCache, navmesh: NavMesh, failure: *err.Failure) err.Error!bool {
         var up_to_date: c.Bool = c.c_false;
         try err.check(failure, .tile_cache_update, c.zrcTileCacheUpdate(self.handle, navmesh.handle, &up_to_date));
@@ -446,7 +446,8 @@ pub const TileCache = struct {
 
     /// Rebuilds one named tile immediately, outside the update loop — how
     /// a host commits a layer it has just added without waiting for an
-    /// obstacle.
+    /// obstacle. `error.InvalidArgument` when the layer lies outside the grid
+    /// `navmesh` was made with.
     pub fn buildNavMeshTile(self: TileCache, ref: CompressedTileRef, navmesh: NavMesh, failure: *err.Failure) err.Error!void {
         try err.check(failure, .tile_cache_build_nav_mesh_tile, c.zrcTileCacheBuildNavMeshTile(self.handle, ref, navmesh.handle));
     }

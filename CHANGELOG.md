@@ -409,6 +409,11 @@ not express, so a port has the reason and not only the diff.
 - `CompactHeightfield.setSpans` refuses a connection to a span the neighbour
   cell does not have, and a region the field does not have. Either sent the
   next stage reading outside the field.
+- A tile cache no longer builds a tile outside the grid its navmesh was made
+  with: `buildNavMeshTile`, `buildNavMeshTilesAt` and `update` are
+  `error.InvalidArgument`, as `NavMesh.addTile` already refused such an image.
+  A layer's position is held to the range of a navmesh tile's when it is
+  built or added; one near the largest `i32` overflowed.
 
 ## [0.1.1] - 2026-09-04
 

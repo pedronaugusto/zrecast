@@ -3347,6 +3347,46 @@ test "a layer without regions has no contours to trace" {
     try layer.regions(0, &ids, &failure);
 }
 
+test "a layer outside the navmesh's grid is not built into it" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    var codec = StoreCodec.compressor();
+    const cache = try zrecast.TileCache.init(openParams(8, 8, 4), &codec, null, .{ .process = WalkableFlags.process }, &failure);
+    defer cache.deinit();
+    const mesh = try zrecast.NavMesh.initTiled(.{ .origin = .{ 0, 0, 0 }, .extent_max = .{ 16, 1, 8 }, .tile_world_size = 8, .tile_count_x = 2, .tile_count_z = 1 }, 4, 256, &failure);
+    defer mesh.deinit();
+
+    const inside = try openLayer(1, 0, 8, 8);
+    defer inside.deinit();
+    try cache.buildNavMeshTile(try cache.addTile(.init(inside.bytes), &failure), mesh, &failure);
+    const built = mesh.polyCount();
+    try std.testing.expect(built > 0);
+
+    for ([_][2]i32{ .{ 2, 0 }, .{ 0, 1 }, .{ c.max_tile_coord, c.max_tile_coord } }) |at| {
+        const outside = try openLayer(at[0], at[1], 8, 8);
+        defer outside.deinit();
+        const ref = try cache.addTile(.init(outside.bytes), &failure);
+        try std.testing.expectError(error.InvalidArgument, cache.buildNavMeshTile(ref, mesh, &failure));
+        try std.testing.expectError(error.InvalidArgument, cache.buildNavMeshTilesAt(at[0], at[1], mesh, &failure));
+        try std.testing.expectError(error.InvalidArgument, cache.update(mesh, &failure));
+        try std.testing.expectEqual(built, mesh.polyCount());
+        // Without it the cache fits the navmesh again.
+        try cache.removeTile(ref, &failure);
+        try std.testing.expect(try cache.update(mesh, &failure));
+    }
+
+    // A position no navmesh tile can have is no layer, built or loaded.
+    for ([_][2]i32{ .{ -1, 0 }, .{ 0, -1 }, .{ c.max_tile_coord + 1, 0 }, .{ 0, std.math.maxInt(i32) } }) |at| {
+        try std.testing.expectError(error.InvalidArgument, openLayer(at[0], at[1], 8, 8));
+        const forged = try std.testing.allocator.dupe(u8, inside.bytes);
+        defer std.testing.allocator.free(forged);
+        // The position follows the magic and the version.
+        std.mem.bytesAsValue([2]i32, forged[8..16]).* = at;
+        try std.testing.expectError(error.BadFormat, cache.addTile(.init(forged), &failure));
+    }
+}
+
 /// The parameters of a cache of `openLayer`s of one size.
 fn openParams(width: u8, height: u8, max_tiles: i32) zrecast.TileCacheParams {
     return .{
