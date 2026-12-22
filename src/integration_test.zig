@@ -3387,6 +3387,37 @@ test "a layer outside the navmesh's grid is not built into it" {
     }
 }
 
+test "a vertex whose polygons leave no outline is removed without one" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    var codec = StoreCodec.compressor();
+    const bytes = try openLayer(0, 0, 3, 3);
+    defer bytes.deinit();
+    const forged = try gpa.dupe(u8, bytes.bytes);
+    defer gpa.free(forged);
+    // StoreCodec stores, and the connections come last. The property over
+    // compressed layers found these: links that go one way, and portals.
+    @memcpy(forged[forged.len - 9 ..], &[_]u8{ 6, 21, 16, 14, 15, 33, 60, 13, 9 });
+
+    const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(forged), &failure);
+    defer layer.deinit();
+    try layer.buildRegions(1, &failure);
+    const contours = try zrecast.TileCacheContourSet.init(null, layer, 1, 0, &failure);
+    defer contours.deinit();
+    const mesh = try zrecast.TileCachePolyMesh.init(null, contours, &failure);
+    defer mesh.deinit();
+    const info = try mesh.info(&failure);
+    const polys = try gpa.alloc(u16, @intCast(info.poly_count * info.verts_per_poly * 2));
+    defer gpa.free(polys);
+    try mesh.polys(0, polys, &failure);
+    var corners = std.mem.window(u16, polys, 12, 12);
+    while (corners.next()) |poly| for (poly[0..6]) |corner| {
+        try std.testing.expect(corner == std.math.maxInt(u16) or corner < info.vert_count);
+    };
+}
+
 test "a tile removed while it waits to be rebuilt is skipped" {
     var failure: zrecast.Failure = .{};
     zrecast.setAllocator(std.testing.allocator);

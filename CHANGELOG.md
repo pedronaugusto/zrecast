@@ -422,6 +422,8 @@ not express, so a port has the reason and not only the diff.
   returned `error.InvalidArgument` for a call with nothing wrong with it.
 - A compressed layer with an area id a polygon cannot carry is refused when it is built
   or added, not by each later rebuild of its tile.
+- A tile cache layer in which the polygons round a vertex leave no outline no
+  longer reads past an array when that vertex is removed.
 
 ## [0.1.1] - 2026-09-04
 

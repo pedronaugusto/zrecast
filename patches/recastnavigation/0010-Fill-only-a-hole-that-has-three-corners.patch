@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Fill only a hole that has three corners
+
+removeVertex in the tile cache builder deletes the polygons round a vertex
+and triangulates the outline they leave. When their edges do not join up the
+outline it follows can have two corners, or one. triangulate's loop does not
+run for those, and it then appends the last triangle from three indices,
+one of them never written: an index from the stack, read through hole[].
+
+Fewer than three corners now give no triangle, as an outline that cannot be
+triangulated already does.
+
+Two arrays beside it are shorter than what is written to them, by reading:
+canRemoveVertex keeps three values for each of up to 48 edges in 48, and
+removeVertex four for each of up to 48 corners in 144. Each has its size.
+
+Evidence: zrecast's src/integration_test.zig, "a vertex whose polygons leave
+no outline is removed without one", traces a 3x3 layer; upstream indexes the
+48 corners of hole[] with 605 under the sanitizer (measured, 2026-12-22). No
+layer that overruns the other two arrays was found.
+---
+ DetourTileCache/Source/DetourTileCacheBuilder.cpp | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/DetourTileCache/Source/DetourTileCacheBuilder.cpp b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+index e3edc6b..ba0fd63 100644
+--- a/DetourTileCache/Source/DetourTileCacheBuilder.cpp
++++ b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+@@ -1217,6 +1217,10 @@ static int triangulate(int n, const unsigned char* verts, unsigned short* indice
+ 	int ntris = 0;
+ 	unsigned short* dst = tris;
+ 	
++	// Fewer than three corners enclose nothing.
++	if (n < 3)
++		return 0;
++	
+ 	// The last bit of the index is used to indicate if the vertex can be removed.
+ 	for (int i = 0; i < n; i++)
+ 	{
+@@ -1450,7 +1454,7 @@ static bool canRemoveVertex(dtTileCachePolyMesh& mesh, const unsigned short rem)
+ 		return false;
+ 	
+ 	// Find edges which share the removed vertex.
+-	unsigned short edges[MAX_REM_EDGES];
++	unsigned short edges[MAX_REM_EDGES*3];
+ 	int nedges = 0;
+ 	
+ 	for (int i = 0; i < mesh.npolys; ++i)
+@@ -1640,7 +1644,7 @@ static dtStatus removeVertex(dtTileCachePolyMesh& mesh, const unsigned short rem
+ 	
+ 	
+ 	unsigned short tris[MAX_REM_EDGES*3];
+-	unsigned char tverts[MAX_REM_EDGES*3];
++	unsigned char tverts[MAX_REM_EDGES*4];
+ 	unsigned short tpoly[MAX_REM_EDGES*3];
+ 	
+ 	// Generate temp vertex array for triangulation.
