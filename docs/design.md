@@ -107,10 +107,10 @@ zrecast's own allocations are checked and rolled back on every path, tested by
 inducing a failure at every allocation site in turn. Upstream's are not, and
 that cannot be fixed from outside the library; the cases are recorded with file
 and line under [Known upstream behaviour](#known-upstream-behaviour). Recast's
-own vector placement-news into the result of a failed allocation, Detour's
-and Detour's BV-tree builder indexes an unchecked array. One case, a `dtNavMesh` whose `init` ran out of memory
-and which cannot then be destroyed, is worked around narrowly, and the bounded
-cost of that workaround is stated there. Run the bake somewhere an allocation
+own vector placement-news into the result of a failed allocation, and Detour's
+BV-tree builder indexes an unchecked array. One case, a `dtNavMesh` whose
+`init` ran out of memory and which cannot then be destroyed, is worked around
+narrowly, and the bounded cost of that workaround is stated there. Run the bake somewhere an allocation
 failure is fatal anyway, which is where a cook already lives. The runtime half
 survives it: a query, a tile cache and a crowd each report
 `error.OutOfMemory`, which took three of the [patches](#patches), and the test
@@ -508,7 +508,8 @@ not the other is silent corruption. Two checks close that.
 `src/abi_test.zig` holds `src/c.zig` to the header at compile time. The test
 module alone translates `ffi/zrecast.h` as `zrecast_h`, and the check pairs
 every declaration by name: each function with the C function of the same name,
-by parameter count and by each parameter's size, alignment and scalar kind;
+by parameter count and by each parameter's size, alignment and scalar kind, a
+pointer's by what it points at and which side writes there;
 each type `X` with `ZrcX`, a struct field by field and by name, a callback
 signature-deep; each enumerator with its C constant; each mirrored constant
 `x` with `ZRC_X`. A declaration it does not know how to compare is a compile
@@ -883,9 +884,11 @@ Every function that parses bytes a host hands it has a property in
 `src/integration_test.zig`, run on [shakedown](https://github.com/pedronaugusto/shakedown):
 the navmesh image (the validator, the loader, the layout, the byte-order swap
 and the queries over whatever loads), a tile added to a tiled navmesh, a
-tile's stored state, and a compressed layer (decompressed, swapped, added to a
-tile cache and built into a tile). Each case is a seed the fixture cooks,
-mutated, or bytes of its own, placed at an odd address because a host's
+tile's stored state, and a compressed layer (decompressed, traced, swapped,
+added to a tile cache and built into a tile). Each case is a seed the fixture
+cooks, mutated, or bytes of its own; half the layers are made instead, from 1
+to 255 cells a side with any heights, areas and connections, one cell by one
+among them. The bytes are placed at an odd address because a host's
 bytes have any alignment; that is how the misaligned reads under
 [Known upstream behaviour](#known-upstream-behaviour) were found. A case
 either is refused or holds the property, and the sanitizer and the leak check

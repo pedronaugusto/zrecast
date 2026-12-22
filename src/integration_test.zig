@@ -3126,6 +3126,11 @@ const LayerSeeds = struct {
     grid: zrecast.TileGrid,
     layers: [4][]const u8 = undefined,
     count: usize = 0,
+    /// Layers of the property's own that were traced: any, those of one cell,
+    /// and those with a side past 100 cells.
+    traced: u32 = 0,
+    single: u32 = 0,
+    wide: u32 = 0,
 
     fn init() !LayerSeeds {
         var failure: zrecast.Failure = .{};
@@ -3157,15 +3162,95 @@ const LayerSeeds = struct {
     }
 };
 
-/// Any bytes as a compressed layer: decompressed, swapped, added to a tile
-/// cache and built into a navmesh tile, each refused or done whole.
-fn anyLayer(seeds: *const LayerSeeds, case: *shakedown.Case) !void {
+/// A side of a layer: small more often than not, where the tracing has its
+/// corner cases, and up to the widest there is.
+fn anySide(source: *shakedown.Source) u8 {
+    const widest = [_]u8{ 4, 16, 255 };
+    return shakedown.gen.intRange(source, u8, 1, widest[shakedown.gen.weighted(source, &.{ 5, 4, 1 })]);
+}
+
+/// A layer the boundary takes, of any size and with any cells: heights,
+/// areas and connections each noise under a mask that decides how rough.
+fn anyLayerImage(source: *shakedown.Source) !zrecast.Serialized {
+    const gpa = std.testing.allocator;
+    const width = anySide(source);
+    const height = anySide(source);
+    const n = @as(usize, width) * height;
+    const cells = try gpa.alloc(u8, 3 * n);
+    defer gpa.free(cells);
+    // A choice a cell for a layer small enough to shrink, one for the rest.
+    if (n <= 64) source.bytes(cells) else fillNoise(shakedown.gen.int(source, u64), cells);
+    return cellLayer(width, height, cells, .{
+        .rough = shakedown.gen.oneOf(source, u8, &.{ 0, 1, 3, 255 }),
+        .holes = shakedown.gen.oneOf(source, u8, &.{ 0, 16, 128 }),
+        .cut = shakedown.gen.oneOf(source, u8, &.{ 0, 8, 128 }),
+    });
+}
+
+fn fillNoise(seed: u64, cells: []u8) void {
+    var noise: std.Random.DefaultPrng = .init(seed);
+    noise.random().bytes(cells);
+}
+
+/// What a layer's noise becomes: the bits of a height that count, the share
+/// of 256 cells that are not plain ground, and the share cut from a neighbour.
+const Terrain = struct { rough: u8, holes: u8, cut: u8 };
+
+/// The layer three grids of noise make: heights, areas and connections.
+fn cellLayer(width: u8, height: u8, noise: []u8, terrain: Terrain) !zrecast.Serialized {
+    var failure: zrecast.Failure = .{};
+    const n = noise.len / 3;
+    const heights, const areas, const cons = .{ noise[0..n], noise[n..][0..n], noise[2 * n ..] };
+    for (heights) |*y| y.* &= terrain.rough;
+    for (areas) |*area| area.* = if (area.* < terrain.holes) area.* % c.max_areas else zrecast.area_walkable;
+    for (cons, 0..) |*con, i| con.* = onGrid(if (con.* < terrain.cut) con.* else 0xf, i % width, i / width, width, height);
+    var codec = StoreCodec.compressor();
+    return zrecast.buildTileCacheLayer(&codec, openHeader(0, 0, width, height), heights, areas, cons, &failure);
+}
+
+/// Traces a layer into regions, contours and polygons, or is told why not.
+fn traceLayer(layer: zrecast.TileCacheLayer) !void {
+    var failure: zrecast.Failure = .{};
+    try layer.buildRegions(1, &failure);
+    const contours = try zrecast.TileCacheContourSet.init(null, layer, 1, 1.3, &failure);
+    defer contours.deinit();
+    const polys = try zrecast.TileCachePolyMesh.init(null, contours, &failure);
+    polys.deinit();
+}
+
+/// Any bytes as a compressed layer: decompressed, traced, swapped, added to a
+/// tile cache and built into a navmesh tile, each refused or done whole. The
+/// bytes are a layer the fixture cooked or one of any size and cells, as it
+/// was made or mutated.
+fn anyLayer(seeds: *LayerSeeds, case: *shakedown.Case) !void {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;
     zrecast.setAllocator(gpa);
     defer zrecast.resetAllocator();
-    const bytes = try caseBytes(case, seeds.layers[0..seeds.count]);
     var codec = StoreCodec.compressor();
+
+    var params = seeds.params;
+    var grid = seeds.grid;
+    const own: ?zrecast.Serialized = if (shakedown.gen.boolean(case.source)) try anyLayerImage(case.source) else null;
+    defer if (own) |image| image.deinit();
+    const bytes = if (own) |image| bytes: {
+        const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(image.bytes), &failure);
+        defer layer.deinit();
+        const header = try layer.header(&failure);
+        params = openParams(@intCast(header.width), @intCast(header.height), 4);
+        const side = @max(params.width, params.height);
+        grid = .{ .origin = .{ 0, 0, 0 }, .extent_max = .{ @floatFromInt(side), 1, @floatFromInt(side) }, .tile_world_size = @floatFromInt(side), .tile_count_x = 1, .tile_count_z = 1 };
+        // The walk always closes, whatever the cells: only a count that does
+        // not fit may stop it.
+        traceLayer(layer) catch |told| switch (told) {
+            error.BufferTooSmall => {},
+            else => return told,
+        };
+        seeds.traced += 1;
+        seeds.single += @intFromBool(header.width == 1 and header.height == 1);
+        seeds.wide += @intFromBool(side > 100);
+        break :bytes if (shakedown.gen.boolean(case.source)) try caseBytes(case, &.{image.bytes}) else try case.gpa.dupe(u8, image.bytes);
+    } else try caseBytes(case, seeds.layers[0..seeds.count]);
 
     // A layer that decompresses reads back grids of the size its header
     // names.
@@ -3177,6 +3262,7 @@ fn anyLayer(seeds: *const LayerSeeds, case: *shakedown.Case) !void {
         try layer.heights(0, cells, &failure);
         try layer.areas(0, cells, &failure);
         try layer.cons(0, cells, &failure);
+        traceLayer(layer) catch {};
     } else |_| {}
 
     // A header that swaps swaps back to the bytes it was.
@@ -3186,9 +3272,9 @@ fn anyLayer(seeds: *const LayerSeeds, case: *shakedown.Case) !void {
         try std.testing.expectEqualSlices(u8, bytes, swapped);
     } else |_| {}
 
-    const cache = try zrecast.TileCache.init(seeds.params, &codec, null, .{ .process = WalkableFlags.process }, &failure);
+    const cache = try zrecast.TileCache.init(params, &codec, null, .{ .process = WalkableFlags.process }, &failure);
     defer cache.deinit();
-    const mesh = try zrecast.NavMesh.initTiled(seeds.grid, @intCast(seeds.params.max_tiles), 1 << 14, &failure);
+    const mesh = try zrecast.NavMesh.initTiled(grid, @intCast(params.max_tiles), 1 << 14, &failure);
     defer mesh.deinit();
     const ref = cache.addTile(.init(bytes), &failure) catch return;
     cache.buildNavMeshTile(ref, mesh, &failure) catch {};
@@ -3198,7 +3284,12 @@ fn anyLayer(seeds: *const LayerSeeds, case: *shakedown.Case) !void {
 test "any bytes as a compressed layer are refused, or decompress and build whole" {
     var seeds = try LayerSeeds.init();
     defer seeds.deinit();
-    try shakedown.check(std.testing.allocator, &seeds, anyLayer, .{});
+    try shakedown.check(std.testing.allocator, &seeds, anyLayer, .{ .cases = 1000 });
+    // One seed or one tape is not held to reach every size.
+    if (!builtin.fuzz and seeds.traced > 100) {
+        try std.testing.expect(seeds.single > 0);
+        try std.testing.expect(seeds.wide > 0);
+    }
 }
 
 /// A flat, walkable layer of `width` by `height` cells of a metre, every cell
@@ -3217,11 +3308,17 @@ fn openLayer(x: i32, y: i32, width: u8, height: u8) !zrecast.Serialized {
     @memset(heights, 0);
     @memset(areas, zrecast.area_walkable);
     for (cons, 0..) |*con, i| con.* = onGrid(0xf, i % width, i / width, width, height);
+    var codec = StoreCodec.compressor();
+    return zrecast.buildTileCacheLayer(&codec, openHeader(x, y, width, height), heights, areas, cons, &failure);
+}
+
+/// The header of a layer of metre cells at (`x`, `y`) of a grid of tiles its
+/// size.
+fn openHeader(x: i32, y: i32, width: u8, height: u8) zrecast.TileCacheLayerHeader {
     const w: f32 = @floatFromInt(width);
     const h: f32 = @floatFromInt(height);
     const at = [3]f32{ @as(f32, @floatFromInt(x)) * w, 0, @as(f32, @floatFromInt(y)) * h };
-    var codec = StoreCodec.compressor();
-    return zrecast.buildTileCacheLayer(&codec, .{
+    return .{
         .tile_x = x,
         .tile_y = y,
         .tile_layer = 0,
@@ -3235,7 +3332,7 @@ fn openLayer(x: i32, y: i32, width: u8, height: u8) !zrecast.Serialized {
         .max_x = width - 1,
         .min_z = 0,
         .max_z = height - 1,
-    }, heights, areas, cons, &failure);
+    };
 }
 
 /// Traces `layer`, holds every contour to the ground of its region, and

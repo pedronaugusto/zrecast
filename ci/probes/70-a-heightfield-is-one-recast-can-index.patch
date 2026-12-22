@@ -10,4 +10,4 @@
 +  if (false) {
      return ZRC_ERR_INVALID_ARGUMENT;
    }
-   if (!zrc::IsFiniteVec3(bmin) || !zrc::IsFiniteVec3(bmax)) {
+   if (!zrc::IsPosition(bmin) || !zrc::IsPosition(bmax)) {
