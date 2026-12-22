@@ -582,8 +582,14 @@ test "header-side drift: a field added, retyped signed, or retyped float" {
 
 test "the reverse sweep refuses a header function src/c.zig does not bind" {
     @setEvalBranchQuota(100_000);
+    // A header function no C object defines, by its type alone: an exported stub, which the
+    // sweep reads as it reads an extern, and which defines its own symbol, so a linker has
+    // none to resolve.
     const Header = struct {
-        pub extern fn zrcFutureThing(mesh: *c.NavMesh) c.Result;
+        pub export fn zrcFutureThing(mesh: *c.NavMesh) c.Result {
+            _ = mesh;
+            return .ok;
+        }
     };
     try expectDrift(comptime sweepTheirs(c, Header).drift, "declares `zrcFutureThing` but src/c.zig does not bind it");
 }
