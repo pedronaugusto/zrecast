@@ -10,8 +10,8 @@
 //! `enum_prefixes` gives it plus the field name in capitals. The two names
 //! that break a convention are rows of their own, each checked against the
 //! header. The reverse sweep is the completeness gate: every function the
-//! header declares must be bound. Pointees compare by size and alignment
-//! only; function pointers compare signature-deep.
+//! header declares must be bound. A pointer compares by what it points at, an
+//! array by its element, and a function pointer signature-deep.
 
 const std = @import("std");
 const c = @import("c.zig");
@@ -153,11 +153,61 @@ fn fnPointee(comptime T: type) ?type {
     return null;
 }
 
+/// The data pointer `T` is, optional or not, or null.
+fn dataPointer(comptime T: type) ?std.lang.Type.Pointer {
+    return switch (@typeInfo(T)) {
+        .pointer => |p| p,
+        .optional => |o| dataPointer(o.child),
+        else => null,
+    };
+}
+
+/// The element of `T` when it is an array, of any depth, else `T`.
+fn Element(comptime T: type) type {
+    return switch (@typeInfo(T)) {
+        .array => |a| Element(a.child),
+        else => T,
+    };
+}
+
+/// What a type is called where it was declared: no container, and no `struct_`
+/// that translate-c puts before a C tag.
+fn declaredName(comptime T: type) []const u8 {
+    const full = @typeName(T);
+    const last = full[(std.mem.lastIndexOfScalar(u8, full, '.') orelse return full) + 1 ..];
+    return if (std.mem.startsWith(u8, last, "struct_")) last["struct_".len..] else last;
+}
+
+/// Compares what two pointers point at. An array on the Zig side counts by its
+/// element: C passes the first one, so `*[3]f32` is a `float*`. Constness
+/// counts too, since it says which side writes.
+fn samePointee(comptime what: []const u8, comptime ours: std.lang.Type.Pointer, comptime theirs: std.lang.Type.Pointer) Drift {
+    if (ours.attrs.@"const" != theirs.attrs.@"const") {
+        return what ++ " is " ++ (if (ours.attrs.@"const") "read-only" else "written through") ++
+            " on the Zig side but not in the C header";
+    }
+    const Ours = Element(ours.child);
+    const Theirs = Element(theirs.child);
+    const by_name = @typeInfo(Ours) == .@"opaque" or @typeInfo(Ours) == .@"struct";
+    if (by_name != (@typeInfo(Theirs) == .@"opaque" or @typeInfo(Theirs) == .@"struct")) {
+        return what ++ " points at a `" ++ declaredName(Ours) ++ "` on the Zig side but at a `" ++
+            declaredName(Theirs) ++ "` in the C header";
+    }
+    if (by_name) {
+        if (Ours == anyopaque and Theirs == anyopaque) return null;
+        const expected = namedCName(declaredName(Ours)) orelse "Zrc" ++ declaredName(Ours);
+        if (std.mem.eql(u8, expected, declaredName(Theirs))) return null;
+        return what ++ " points at a `" ++ declaredName(Ours) ++ "` on the Zig side but at a `" ++
+            declaredName(Theirs) ++ "` in the C header";
+    }
+    return sameScalar(what ++ " (pointee)", Ours, Theirs);
+}
+
 /// Size and alignment, plus the scalar identity they do not carry: a
 /// `size_t` declared `isize` or a `float` declared `u32` passes both and
 /// silently reinterprets every value. Function pointers on both sides
 /// compare signature-deep, which is where a callback's shape is held to the
-/// header.
+/// header; data pointers by what they point at, and arrays by their elements.
 fn sameScalar(comptime what: []const u8, comptime Ours: type, comptime Theirs: type) Drift {
     if (sameSizeAndAlign(what, Ours, Theirs)) |d| return d;
     if (fnPointee(Ours)) |OursFn| {
@@ -166,6 +216,18 @@ fn sameScalar(comptime what: []const u8, comptime Ours: type, comptime Theirs: t
         return checkFnType(what ++ " (callback)", OursFn, TheirsFn);
     }
     if (fnPointee(Theirs) != null) return what ++ " is a function pointer in the C header but not on the Zig side";
+    if (dataPointer(Ours)) |ours| {
+        const theirs = dataPointer(Theirs) orelse
+            return what ++ " is a pointer on the Zig side but not in the C header";
+        return samePointee(what, ours, theirs);
+    }
+    if (dataPointer(Theirs) != null) return what ++ " is a pointer in the C header but not on the Zig side";
+    if (Element(Ours) != Ours or Element(Theirs) != Theirs) {
+        if (Element(Ours) == Ours or Element(Theirs) == Theirs) {
+            return what ++ " is an array on one side of the boundary only";
+        }
+        return sameScalar(what ++ " (element)", Element(Ours), Element(Theirs));
+    }
     const oi = @typeInfo(ScalarIdentity(Ours));
     const ti = @typeInfo(ScalarIdentity(Theirs));
     // Signedness, EXCEPT across an enum: C leaves an enum's underlying type
@@ -207,11 +269,10 @@ fn checkFnType(comptime what: []const u8, comptime Ours: type, comptime Theirs: 
 //=============================================================================
 // Hazard shapes
 //
-// Two caller shapes were measured miscompiled by Zig 0.16.0 in the sibling
-// package zmeshopt (its hosted CI, 2026-09-02): a float argument after more
-// than 6 integer-class parameters, and a small all-float struct returned by
-// value. zrecast's boundary has neither, so it needs no forwarding shim;
-// both counts are pinned at 0 below so a change that introduces one reopens
+// Two caller shapes were measured miscompiled by Zig 0.16.0 (hosted CI of
+// another C binding, 2026-09-02): a float argument after more than 6
+// integer-class parameters, and a small all-float struct returned by value.
+// zrecast's boundary has neither, so it needs no forwarding shim; both counts are pinned at 0 below so a change that introduces one reopens
 // that decision explicitly.
 //=============================================================================
 
@@ -555,6 +616,32 @@ test "a parameter dropped, or its signedness flipped, is caught" {
     try expectDrift(comptime checkFnType("function zrcNavMeshValidate", Dropped, @TypeOf(h.zrcNavMeshValidate)), "takes 1 parameters");
     const Flipped = fn (*const c.NavMesh, u32, *c.TileRef) callconv(.c) c.Result;
     try expectDrift(comptime checkFnType("function zrcNavMeshTileRefAtIndex", Flipped, @TypeOf(h.zrcNavMeshTileRefAtIndex)), "parameter 1 is unsigned");
+}
+
+test "a pointee of another type, or written on one side only, is caught" {
+    @setEvalBranchQuota(100_000);
+    const Theirs = @TypeOf(h.zrcCrowdAgentCorridorPath);
+    const Out = fn (*const c.Crowd, c.AgentRef, i32, i32, ?[*]c.Maybe(c.PolyRef)) callconv(.c) c.Result;
+    try std.testing.expectEqual(@as(Drift, null), comptime checkFnType("path", Out, Theirs));
+    // Every pointer is eight bytes, so nothing but the pointee tells these apart.
+    const Narrow = fn (*const c.Crowd, c.AgentRef, i32, i32, ?[*]u16) callconv(.c) c.Result;
+    try expectDrift(comptime checkFnType("path", Narrow, Theirs), "parameter 4 (pointee) is 2 bytes");
+    const Float = fn (*const c.Crowd, c.AgentRef, i32, i32, ?[*]f32) callconv(.c) c.Result;
+    try expectDrift(comptime checkFnType("path", Float, Theirs), "parameter 4 (pointee) is a float");
+    const Signed = fn (*const c.Crowd, c.AgentRef, i32, i32, ?[*]i32) callconv(.c) c.Result;
+    try expectDrift(comptime checkFnType("path", Signed, Theirs), "parameter 4 (pointee) is signed");
+    const Constant = fn (*const c.Crowd, c.AgentRef, i32, i32, ?[*]const u32) callconv(.c) c.Result;
+    try expectDrift(comptime checkFnType("path", Constant, Theirs), "parameter 4 is read-only");
+    const Handle = fn (*const c.NavMesh, c.AgentRef, i32, i32, ?[*]u32) callconv(.c) c.Result;
+    try expectDrift(comptime checkFnType("path", Handle, Theirs), "points at a `NavMesh` on the Zig side but at a `ZrcCrowd`");
+    const Struct = fn (*const c.NavMesh, *c.TileInfo) callconv(.c) c.Result;
+    try expectDrift(comptime checkFnType("params", Struct, @TypeOf(h.zrcNavMeshParams)), "points at a `TileInfo` on the Zig side but at a `ZrcNavMeshParams`");
+}
+
+test "an array whose elements drift under the same size is caught" {
+    @setEvalBranchQuota(100_000);
+    try expectDrift(comptime checkStructLayout("type TileGrid", Retyped(c.TileGrid, "origin", [3]i32), h.ZrcTileGrid), "origin (element) is a int on the Zig side but a float");
+    try expectDrift(comptime checkStructLayout("type TileGrid", Retyped(c.TileGrid, "origin", [6]u16), h.ZrcTileGrid), "alignment 2");
 }
 
 test "an enumerator renumbered, a tag narrowed and a prefix misspelled are caught" {
