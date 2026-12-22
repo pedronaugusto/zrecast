@@ -64,6 +64,11 @@ typedef enum ZrcResult {
   ZRC_OK = 0,
   /// A NULL handle, an out-of-range count, or a non-finite / out-of-domain
   /// scalar was passed in.
+  ///
+  /// A position is a finite (x, y, z) with each coordinate in [-1e18, 1e18],
+  /// wherever one is taken: past that the square of a distance between two of
+  /// them is infinite, and Detour reads an edge it never chose. Half extents,
+  /// radii and velocities are sizes, and only have to be finite.
   ZRC_ERR_INVALID_ARGUMENT = 1,
   /// The installed allocator returned NULL.
   ZRC_ERR_OUT_OF_MEMORY = 2,
@@ -1734,7 +1739,7 @@ ZRC_API ZrcResult zrcNavMeshParams(const ZrcNavMesh* navmesh,
 ///
 /// Answers for any position inside the grid or outside it: the result is the
 /// coordinate the position would have, not a promise that a tile is there.
-/// `pos` is 3 floats, all of which must be finite.
+/// `pos` is a position, see ZrcResult.
 ///
 /// ZRC_ERR_INVALID_ARGUMENT for a position so far from the origin that the
 /// tile it would occupy cannot be named by an int. That is a real limit rather
@@ -2062,7 +2067,7 @@ ZRC_API ZrcResult zrcNavMeshBounds(const ZrcNavMesh* navmesh, float* bmin,
 // boundaries. The vector arithmetic underneath is on the Zig side, not here.
 //
 // Every array is the caller's, and every count is checked against what the
-// function will dereference. Positions are finite (x, y, z) triples; a polygon
+// function will dereference. A polygon
 // is `3 * vert_count` floats with at least three vertices. Where upstream
 // projects onto the xz-plane and ignores y, so does this, and each entry point
 // says so.

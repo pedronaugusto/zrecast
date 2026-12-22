@@ -3355,6 +3355,81 @@ test "every object made with a tile cache allocator keeps its hooks, not the cal
     try std.testing.expectEqual(@as(usize, 0), scratch.live);
 }
 
+test "a position past 1e18 is refused by every call that takes one" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    const world = try World.init();
+    defer world.deinit();
+    const q = world.query;
+    const near = fixture.start;
+    const at = (try q.findNearestPoly(near, search_extents, world.filter, &failure)).ref.?;
+    const queue = try zrecast.PathQueue.init(world.mesh, 16, 64, &failure);
+    defer queue.deinit();
+    var codec = StoreCodec.compressor();
+    const cache = try zrecast.TileCache.init(openParams(8, 8, 1), &codec, null, .{}, &failure);
+    defer cache.deinit();
+    const bytes = try openLayer(0, 0, 8, 8);
+    defer bytes.deinit();
+    const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(bytes.bytes), &failure);
+    defer layer.deinit();
+
+    // The largest a position may be is answered, whatever the answer is.
+    for ([_]f32{ 1e18, -1e18 }) |edge| for (0..3) |axis| {
+        var pos = near;
+        pos[axis] = edge;
+        const closest = try q.closestPointOnPoly(at, pos, &failure);
+        for (closest.point) |v| try std.testing.expect(std.math.isFinite(v));
+        _ = try q.closestPointOnPolyBoundary(at, pos, &failure);
+    };
+
+    for ([_]f32{ 1.0001e18, 1e20, -1e20, std.math.floatMax(f32), std.math.inf(f32), std.math.nan(f32) }) |far| for (0..3) |axis| {
+        var pos = near;
+        pos[axis] = far;
+        const bad = error.InvalidArgument;
+        errdefer std.debug.print("coordinate {d} of {any}\n", .{ axis, pos });
+        const f = &failure;
+        const filter = world.filter;
+        const expect = std.testing.expectError;
+        var refs: [8]zrecast.PolyRef = undefined;
+        var parents: [8]zrecast.Maybe(zrecast.PolyRef) = undefined;
+        var costs: [8]f32 = undefined;
+        var points: [8][3]f32 = undefined;
+        try expect(bad, q.closestPointOnPoly(at, pos, f));
+        try expect(bad, q.closestPointOnPolyBoundary(at, pos, f));
+        try expect(bad, q.polyHeight(at, pos, f));
+        try expect(bad, q.findNearestPoly(pos, search_extents, filter, f));
+        try expect(bad, q.queryPolygons(pos, search_extents, filter, &refs, f));
+        try expect(bad, q.findPath(at, at, pos, near, filter, &refs, f));
+        try expect(bad, q.findPath(at, at, near, pos, filter, &refs, f));
+        try expect(bad, q.slicedFindPathInit(at, at, pos, near, filter, .{}, f));
+        try expect(bad, q.slicedFindPathInit(at, at, near, pos, filter, .{}, f));
+        try expect(bad, q.findStraightPath(pos, near, &.{at}, .{}, &points, null, null, f));
+        try expect(bad, q.findStraightPath(near, pos, &.{at}, .{}, &points, null, null, f));
+        try expect(bad, q.moveAlongSurface(at, near, pos, filter, null, f));
+        try expect(bad, q.raycast(at, near, pos, filter, .{}, null, null, f));
+        try expect(bad, q.findPolysAroundCircle(at, pos, 1, filter, &refs, &parents, &costs, f));
+        try expect(bad, q.findPolysAroundShape(at, &.{ near, .{ near[0] + 1, near[1], near[2] }, pos }, filter, &refs, &parents, &costs, f));
+        try expect(bad, q.findDistanceToWall(at, pos, 1, filter, f));
+        try expect(bad, queue.request(at, at, pos, near, filter, f));
+        try expect(bad, queue.request(at, at, near, pos, filter, f));
+        try expect(bad, world.mesh.calcTileLoc(pos, f));
+        var low = near;
+        var high = near;
+        (if (far < 0) &low else &high)[axis] = far;
+        var tiles: [1]zrecast.CompressedTileRef = undefined;
+        try expect(bad, cache.queryTiles(low, high, &tiles, f));
+        try expect(bad, cache.addCylinderObstacle(pos, 1, 1, f));
+        try expect(bad, cache.addBoxObstacle(low, high, f));
+        try expect(bad, cache.addOrientedBoxObstacle(pos, .{ 1, 1, 1 }, 0, f));
+        try expect(bad, layer.markCylinder(@splat(0), 1, 1, pos, 1, 1, 0, f));
+        try expect(bad, layer.markCylinder(pos, 1, 1, @splat(0), 1, 1, 0, f));
+        try expect(bad, layer.markBox(@splat(0), 1, 1, low, high, 0, f));
+        try expect(bad, layer.markOrientedBox(@splat(0), 1, 1, pos, .{ 1, 1, 1 }, 0, 0, f));
+    };
+}
+
 test "an obstacle of any size is answered at once, and marks what it covers" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;

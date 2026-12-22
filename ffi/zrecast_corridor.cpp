@@ -671,7 +671,7 @@ ZrcResult zrcPathQueueRequest(ZrcPathQueue* queue, ZrcPolyRef start_poly,
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (start_poly == 0 || end_poly == 0) return ZRC_ERR_INVALID_ARGUMENT;
-  if (!zrc::IsFiniteVec3(start_position) || !zrc::IsFiniteVec3(end_position)) {
+  if (!zrc::IsPosition(start_position) || !zrc::IsPosition(end_position)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (filter == nullptr) return ZRC_ERR_INVALID_ARGUMENT;

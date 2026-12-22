@@ -538,14 +538,11 @@ ZrcResult ValidateTileImageHeader(const void* data, size_t size,
       !IsFinite(header.walkableClimb) || !IsFinite(header.bvQuantFactor)) {
     return ZRC_ERR_BAD_FORMAT;
   }
-  if (!IsFiniteVec3(header.bmin) || !IsFiniteVec3(header.bmax)) {
+  if (!IsPosition(header.bmin) || !IsPosition(header.bmax)) {
     return ZRC_ERR_BAD_FORMAT;
   }
   for (int i = 0; i < 3; ++i) {
     if (header.bmin[i] > header.bmax[i]) return ZRC_ERR_BAD_FORMAT;
-    if (header.bmin[i] < -kMaxCoordinate || header.bmax[i] > kMaxCoordinate) {
-      return ZRC_ERR_BAD_FORMAT;
-    }
   }
 
   // The BV quantisation factor is not merely a number that must be finite.
@@ -1231,7 +1228,7 @@ ZrcResult zrcNavMeshCalcTileLoc(const ZrcNavMesh* navmesh, const float* pos,
   if (navmesh == nullptr || navmesh->impl == nullptr || pos == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
-  if (!zrc::IsFiniteVec3(pos)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::IsPosition(pos)) return ZRC_ERR_INVALID_ARGUMENT;
 
   // A finite position is not enough: calcTileLoc's unchecked float-to-int
   // cast (DetourNavMesh.cpp:1063-1067) is undefined for a position far from

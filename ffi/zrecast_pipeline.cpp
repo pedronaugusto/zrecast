@@ -37,16 +37,10 @@ ZrcResult ValidateHeightfieldCreateArgs(int32_t width, int32_t height,
       static_cast<int64_t>(1) << 28) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
-  if (!zrc::IsFiniteVec3(bmin) || !zrc::IsFiniteVec3(bmax)) {
+  if (!zrc::IsPosition(bmin) || !zrc::IsPosition(bmax)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   for (int i = 0; i < 3; ++i) {
-    if (bmin[i] < -zrc::kMaxCoordinate || bmin[i] > zrc::kMaxCoordinate) {
-      return ZRC_ERR_INVALID_ARGUMENT;
-    }
-    if (bmax[i] < -zrc::kMaxCoordinate || bmax[i] > zrc::kMaxCoordinate) {
-      return ZRC_ERR_INVALID_ARGUMENT;
-    }
     if (bmin[i] > bmax[i]) return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (!zrc::IsFinite(cell_size) || !(cell_size > 0.f)) {

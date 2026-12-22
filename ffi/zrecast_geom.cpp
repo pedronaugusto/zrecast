@@ -23,7 +23,7 @@ namespace {
 const int32_t kMaxPolyVerts = 0x7fffffff / 3;
 
 /// Shared by every entry point that takes a `(verts, vert_count)` array:
-/// non-null, in range, and every float finite. `min_count` is 3 for a polygon
+/// non-null, in range, and every vertex a position. `min_count` is 3 for a polygon
 /// and 1 for zrcPolyCenter, which upstream's dtCalcPolyCenter accepts down to
 /// a single indexed vertex.
 ZrcResult ValidateVertexArray(const float* verts, int32_t vert_count,
@@ -32,14 +32,13 @@ ZrcResult ValidateVertexArray(const float* verts, int32_t vert_count,
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (verts == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  const int32_t float_count = vert_count * 3;
-  for (int32_t i = 0; i < float_count; ++i) {
-    if (!zrc::IsFinite(verts[i])) return ZRC_ERR_INVALID_ARGUMENT;
+  for (int32_t i = 0; i < vert_count; ++i) {
+    if (!zrc::IsPosition(&verts[i * 3])) return ZRC_ERR_INVALID_ARGUMENT;
   }
   return ZRC_OK;
 }
 
-/// At least 3, at most kMaxPolyVerts, verts non-null, every vertex finite.
+/// At least 3, at most kMaxPolyVerts, verts non-null, every vertex a position.
 ZrcResult ValidatePolygon(const float* verts, int32_t vert_count) {
   return ValidateVertexArray(verts, vert_count, 3);
 }
@@ -53,8 +52,8 @@ ZrcResult zrcClosestPointOnTriangle(const float* point, const float* a,
                                     float* out_closest) {
   if (out_closest == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   out_closest[0] = out_closest[1] = out_closest[2] = 0.f;
-  if (!zrc::IsFiniteVec3(point) || !zrc::IsFiniteVec3(a) ||
-      !zrc::IsFiniteVec3(b) || !zrc::IsFiniteVec3(c)) {
+  if (!zrc::IsPosition(point) || !zrc::IsPosition(a) ||
+      !zrc::IsPosition(b) || !zrc::IsPosition(c)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   // A collinear or coincident triangle can drive upstream's final
@@ -74,8 +73,8 @@ ZrcResult zrcClosestHeightPointTriangle(const float* point, const float* a,
   }
   *out_height = 0.f;
   *out_inside = ZRC_FALSE;
-  if (!zrc::IsFiniteVec3(point) || !zrc::IsFiniteVec3(a) ||
-      !zrc::IsFiniteVec3(b) || !zrc::IsFiniteVec3(c)) {
+  if (!zrc::IsPosition(point) || !zrc::IsPosition(a) ||
+      !zrc::IsPosition(b) || !zrc::IsPosition(c)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   float height = 0.f;
@@ -94,8 +93,8 @@ ZrcResult zrcDistancePointToSegment2D(const float* point, const float* p,
   }
   *out_dist_sqr = 0.f;
   *out_t = 0.f;
-  if (!zrc::IsFiniteVec3(point) || !zrc::IsFiniteVec3(p) ||
-      !zrc::IsFiniteVec3(q)) {
+  if (!zrc::IsPosition(point) || !zrc::IsPosition(p) ||
+      !zrc::IsPosition(q)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   float t = 0.f;
@@ -114,7 +113,7 @@ ZrcResult zrcDistancePointToPolyEdges(const float* point, const float* verts,
   if (out_edge_dist_sqr == nullptr || out_edge_t == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
-  if (!zrc::IsFiniteVec3(point)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::IsPosition(point)) return ZRC_ERR_INVALID_ARGUMENT;
   const ZrcResult poly_valid = ValidatePolygon(verts, vert_count);
   if (poly_valid != ZRC_OK) return poly_valid;
 
@@ -131,7 +130,7 @@ ZrcResult zrcPointInPolygon(const float* point, const float* verts,
                             int32_t vert_count, ZrcBool* out_inside) {
   if (out_inside == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   *out_inside = ZRC_FALSE;
-  if (!zrc::IsFiniteVec3(point)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::IsPosition(point)) return ZRC_ERR_INVALID_ARGUMENT;
   const ZrcResult poly_valid = ValidatePolygon(verts, vert_count);
   if (poly_valid != ZRC_OK) return poly_valid;
   *out_inside = dtPointInPolygon(point, verts, vert_count) ? ZRC_TRUE : ZRC_FALSE;
@@ -152,7 +151,7 @@ ZrcResult zrcIntersectSegmentPoly2D(const float* p0, const float* p1,
   *out_seg_min = -1;
   *out_seg_max = -1;
   *out_intersects = ZRC_FALSE;
-  if (!zrc::IsFiniteVec3(p0) || !zrc::IsFiniteVec3(p1)) {
+  if (!zrc::IsPosition(p0) || !zrc::IsPosition(p1)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   const ZrcResult poly_valid = ValidatePolygon(verts, vert_count);
@@ -184,8 +183,8 @@ ZrcResult zrcIntersectSegSeg2D(const float* ap, const float* aq,
   *out_s = 0.f;
   *out_t = 0.f;
   *out_intersects = ZRC_FALSE;
-  if (!zrc::IsFiniteVec3(ap) || !zrc::IsFiniteVec3(aq) ||
-      !zrc::IsFiniteVec3(bp) || !zrc::IsFiniteVec3(bq)) {
+  if (!zrc::IsPosition(ap) || !zrc::IsPosition(aq) ||
+      !zrc::IsPosition(bp) || !zrc::IsPosition(bq)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
 
@@ -225,8 +224,8 @@ ZrcResult zrcOverlapBounds(const float* amin, const float* amax,
                            ZrcBool* out_overlap) {
   if (out_overlap == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   *out_overlap = ZRC_FALSE;
-  if (!zrc::IsFiniteVec3(amin) || !zrc::IsFiniteVec3(amax) ||
-      !zrc::IsFiniteVec3(bmin) || !zrc::IsFiniteVec3(bmax)) {
+  if (!zrc::IsPosition(amin) || !zrc::IsPosition(amax) ||
+      !zrc::IsPosition(bmin) || !zrc::IsPosition(bmax)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   *out_overlap = dtOverlapBounds(amin, amax, bmin, bmax) ? ZRC_TRUE : ZRC_FALSE;
@@ -251,7 +250,7 @@ ZrcResult zrcTriArea2D(const float* a, const float* b, const float* c,
                        float* out_area) {
   if (out_area == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   *out_area = 0.f;
-  if (!zrc::IsFiniteVec3(a) || !zrc::IsFiniteVec3(b) || !zrc::IsFiniteVec3(c)) {
+  if (!zrc::IsPosition(a) || !zrc::IsPosition(b) || !zrc::IsPosition(c)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   *out_area = dtTriArea2D(a, b, c);

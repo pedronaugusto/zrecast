@@ -149,7 +149,7 @@ ZrcResult zrcCalcGridSize(const float* bmin, const float* bmax,
   }
   *out_width = 0;
   *out_height = 0;
-  if (!zrc::IsFiniteVec3(bmin) || !zrc::IsFiniteVec3(bmax)) {
+  if (!zrc::IsPosition(bmin) || !zrc::IsPosition(bmax)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (!zrc::IsFinite(cell_size) || !(cell_size > 0.f)) {

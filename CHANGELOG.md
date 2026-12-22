@@ -381,6 +381,10 @@ not express, so a port has the reason and not only the diff.
   bounded by the tiles the cache holds, not by the size of the box: a cylinder
   of a million metres did not return. A large one also marks what it covers,
   where its far side overflowed an `int` and it could mark nothing.
+- A finite position past 1e18 is `error.InvalidArgument` in every call that
+  takes one. The crowd, the corridor and the tile cache already refused it;
+  a query, the path queue, a geometry function or a debug draw let it through,
+  and `NavMeshQuery.closestPointOnPoly` at 1e20 dereferenced null.
 
 ## [0.1.1] - 2026-09-04
 

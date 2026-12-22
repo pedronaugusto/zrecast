@@ -132,22 +132,36 @@ inline double CosDegrees(double degrees) {
 /// infinity, which then propagates into the BV quantisation of a tile image.
 const float kMaxCoordinate = 1e18f;
 
+/// True for a world position this package will let reach upstream: finite, and
+/// near enough that the square of a distance between two of them is too. Every
+/// entry point that takes a position asks this, never only IsFiniteVec3; that
+/// is for a velocity. An infinite squared distance is no distance to Detour,
+/// whose closestPointOnDetailEdges then reads the edge it never chose.
+/// See docs/design.md, Known upstream behaviour: closestPointOnDetailEdges.
+inline bool IsPosition(const float* p) {
+  if (!IsFiniteVec3(p)) return false;
+  for (int i = 0; i < 3; ++i) {
+    if (p[i] < -kMaxCoordinate || p[i] > kMaxCoordinate) return false;
+  }
+  return true;
+}
+
+/// True for the half extents of a box: finite and not negative. A size is not
+/// held to kMaxCoordinate, since "any height" is a legitimate one.
+inline bool IsFiniteSize(const float* v) {
+  return IsFiniteVec3(v) && v[0] >= 0.f && v[1] >= 0.f && v[2] >= 0.f;
+}
+
 /// A tile grid handed back by a caller, checked before either half of a tiled
 /// build trusts it, since a host may store one and read it back. Both halves
 /// check because they fail differently: a NaN origin is an out-of-range float
 /// conversion in rcRasterizeTriangles, and Detour divides by the tile width.
 inline ZrcResult ValidateTileGrid(const ZrcTileGrid& grid) {
-  if (!IsFiniteVec3(grid.origin) || !IsFiniteVec3(grid.extent_max)) {
+  if (!IsPosition(grid.origin) || !IsPosition(grid.extent_max)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (!IsFinite(grid.tile_world_size) || !(grid.tile_world_size > 0.f)) {
     return ZRC_ERR_INVALID_ARGUMENT;
-  }
-  for (int i = 0; i < 3; ++i) {
-    if (grid.origin[i] < -kMaxCoordinate ||
-        grid.extent_max[i] > kMaxCoordinate) {
-      return ZRC_ERR_INVALID_ARGUMENT;
-    }
   }
   if (grid.tile_count_x < 1 || grid.tile_count_z < 1) {
     return ZRC_ERR_INVALID_ARGUMENT;
@@ -473,14 +487,8 @@ inline void ClearUnwalkableTriangles(float slope_degrees,
 /// an area id outside range. Shared because a connection reaches Detour from a
 /// tile a host authors and from the tile cache's mesh-process callback.
 inline ZrcResult ValidateOffMeshConnection(const ZrcOffMeshConnection& con) {
-  if (!IsFiniteVec3(con.start) || !IsFiniteVec3(con.end)) {
+  if (!IsPosition(con.start) || !IsPosition(con.end)) {
     return ZRC_ERR_INVALID_ARGUMENT;
-  }
-  for (int k = 0; k < 3; ++k) {
-    if (con.start[k] < -kMaxCoordinate || con.start[k] > kMaxCoordinate ||
-        con.end[k] < -kMaxCoordinate || con.end[k] > kMaxCoordinate) {
-      return ZRC_ERR_INVALID_ARGUMENT;
-    }
   }
   if (!IsFinite(con.radius) || !(con.radius > 0.f)) {
     return ZRC_ERR_INVALID_ARGUMENT;
@@ -856,15 +864,6 @@ inline ZrcResult CheckProximityBox(float min_x, float min_y, float max_x,
 /// True for a float a caller may pass as a length, a weight or a duration.
 inline bool IsPositiveFinite(float v) { return IsFinite(v) && v > 0.f; }
 inline bool IsNonNegativeFinite(float v) { return IsFinite(v) && v >= 0.f; }
-
-/// True for a world position this package will let reach upstream.
-inline bool IsPosition(const float* p) {
-  if (!IsFiniteVec3(p)) return false;
-  for (int i = 0; i < 3; ++i) {
-    if (p[i] < -kMaxCoordinate || p[i] > kMaxCoordinate) return false;
-  }
-  return true;
-}
 
 /// One agent's parameters, checked before dtCrowd stores them.
 ///

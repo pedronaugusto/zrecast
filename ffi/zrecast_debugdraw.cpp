@@ -488,7 +488,7 @@ ZRC_API ZrcResult zrcDisplayListBegin(ZrcDisplayList* list,
 ZRC_API ZrcResult zrcDisplayListVertex(ZrcDisplayList* list, const float* pos,
                                        uint32_t color) {
   if (list == nullptr || pos == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  if (!zrc::IsFiniteVec3(pos)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::IsPosition(pos)) return ZRC_ERR_INVALID_ARGUMENT;
   list->impl->vertex(pos, color);
   return ZRC_OK;
 }
@@ -497,7 +497,7 @@ ZRC_API ZrcResult zrcDisplayListVertexXYZ(ZrcDisplayList* list, float x,
                                           float y, float z, uint32_t color) {
   if (list == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   const float pos[3] = {x, y, z};
-  if (!zrc::IsFiniteVec3(pos)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::IsPosition(pos)) return ZRC_ERR_INVALID_ARGUMENT;
   list->impl->vertex(x, y, z, color);
   return ZRC_OK;
 }
@@ -846,7 +846,7 @@ ZRC_API ZrcResult zrcDebugDrawTileCacheContours(
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   if (cset == nullptr || cset->impl == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  if (origin == nullptr || !zrc::IsFiniteVec3(origin)) {
+  if (origin == nullptr || !zrc::IsPosition(origin)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (!zrc::IsFinite(cs) || !(cs > 0.f)) return ZRC_ERR_INVALID_ARGUMENT;
@@ -862,7 +862,7 @@ ZRC_API ZrcResult zrcDebugDrawTileCachePolyMesh(
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   if (mesh == nullptr || mesh->impl == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  if (origin == nullptr || !zrc::IsFiniteVec3(origin)) {
+  if (origin == nullptr || !zrc::IsPosition(origin)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (!zrc::IsFinite(cs) || !(cs > 0.f)) return ZRC_ERR_INVALID_ARGUMENT;

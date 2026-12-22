@@ -55,10 +55,6 @@ int64_t FloorToInt(double v) {
 /// See docs/design.md, Known upstream behaviour: dtNavMesh::calcTileLoc.
 ZrcResult CheckQueryBox(const ZrcNavMeshQuery& query, const float* center,
                         const float* half_extents) {
-  for (int i = 0; i < 3; ++i) {
-    if (half_extents[i] < 0.f) return ZRC_ERR_INVALID_ARGUMENT;
-  }
-
   // The same two sums Detour makes, in float, because it is the float sum that
   // overflows and a double one would not reproduce the failure being guarded.
   int64_t span[2] = {1, 1};
@@ -90,13 +86,13 @@ ZrcResult CheckQueryBox(const ZrcNavMeshQuery& query, const float* center,
   return ZRC_OK;
 }
 
-/// Shared preamble: a live query and two finite positions.
+/// Shared preamble: a live query and two positions.
 ZrcResult CheckQuery(const ZrcNavMeshQuery* query, const float* a,
                      const float* b) {
   if (query == nullptr || query->impl == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
-  if (!zrc::IsFiniteVec3(a) || !zrc::IsFiniteVec3(b)) {
+  if (!zrc::IsPosition(a) || !zrc::IsPosition(b)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   return ZRC_OK;
@@ -118,7 +114,7 @@ ZrcResult CheckQueryPoint(const ZrcNavMeshQuery* query, const float* pos) {
   if (query == nullptr || query->impl == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
-  if (!zrc::IsFiniteVec3(pos)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::IsPosition(pos)) return ZRC_ERR_INVALID_ARGUMENT;
   return ZRC_OK;
 }
 
@@ -129,6 +125,17 @@ ZrcResult BeginQueryPoint(const ZrcNavMeshQuery* query,
   const ZrcResult ready = CheckQueryPoint(query, pos);
   if (ready != ZRC_OK) return ready;
   if (filter == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
+  return ZRC_OK;
+}
+
+/// BeginQuery's shape for a box: a position, and half extents, which are a
+/// size and so only have to be finite. CheckQueryBox bounds what they cover.
+ZrcResult BeginQueryBox(const ZrcNavMeshQuery* query,
+                        const ZrcQueryFilter* filter, const float* center,
+                        const float* half_extents) {
+  const ZrcResult ready = BeginQueryPoint(query, filter, center);
+  if (ready != ZRC_OK) return ready;
+  if (!zrc::IsFiniteSize(half_extents)) return ZRC_ERR_INVALID_ARGUMENT;
   return ZRC_OK;
 }
 
@@ -317,7 +324,7 @@ ZrcResult zrcFindNearestPoly(const ZrcNavMeshQuery* query, const float* center,
   }
 
   const ZrcResult ready =
-      BeginQuery(query, filter, center, half_extents);
+      BeginQueryBox(query, filter, center, half_extents);
   if (ready != ZRC_OK) return ready;
 
   const ZrcResult box = CheckQueryBox(*query, center, half_extents);
@@ -558,7 +565,7 @@ ZrcResult zrcSlicedFindPathInit(ZrcNavMeshQuery* query, ZrcPolyRef start_ref,
   if (query == nullptr || query->impl == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
-  if (!zrc::IsFiniteVec3(start_pos) || !zrc::IsFiniteVec3(end_pos)) {
+  if (!zrc::IsPosition(start_pos) || !zrc::IsPosition(end_pos)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (start_ref == 0 || end_ref == 0) return ZRC_ERR_INVALID_ARGUMENT;
@@ -772,7 +779,7 @@ ZrcResult zrcQueryPolygons(const ZrcNavMeshQuery* query, const float* center,
   if (out_refs == nullptr || max_refs < 0) return ZRC_ERR_INVALID_ARGUMENT;
 
   const ZrcResult ready =
-      BeginQuery(query, filter, center, half_extents);
+      BeginQueryBox(query, filter, center, half_extents);
   if (ready != ZRC_OK) return ready;
 
   const ZrcResult box = CheckQueryBox(*query, center, half_extents);
@@ -799,7 +806,7 @@ ZrcResult zrcQueryPolygonsBatched(const ZrcNavMeshQuery* query,
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   const ZrcResult ready =
-      BeginQuery(query, filter, center, half_extents);
+      BeginQueryBox(query, filter, center, half_extents);
   if (ready != ZRC_OK) return ready;
 
   const ZrcResult box = CheckQueryBox(*query, center, half_extents);
@@ -825,7 +832,7 @@ ZrcResult zrcClosestPointOnPoly(const ZrcNavMeshQuery* query, ZrcPolyRef ref,
   if (query == nullptr || query->impl == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
-  if (!zrc::IsFiniteVec3(pos)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::IsPosition(pos)) return ZRC_ERR_INVALID_ARGUMENT;
   if (ref == 0) return ZRC_ERR_INVALID_ARGUMENT;
 
   bool over_poly = false;
@@ -849,7 +856,7 @@ ZrcResult zrcClosestPointOnPolyBoundary(const ZrcNavMeshQuery* query,
   if (query == nullptr || query->impl == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
-  if (!zrc::IsFiniteVec3(pos)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::IsPosition(pos)) return ZRC_ERR_INVALID_ARGUMENT;
   if (ref == 0) return ZRC_ERR_INVALID_ARGUMENT;
 
   const dtStatus status =
@@ -868,7 +875,7 @@ ZrcResult zrcPolyHeight(const ZrcNavMeshQuery* query, ZrcPolyRef ref,
   if (query == nullptr || query->impl == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
-  if (!zrc::IsFiniteVec3(pos)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::IsPosition(pos)) return ZRC_ERR_INVALID_ARGUMENT;
   if (ref == 0) return ZRC_ERR_INVALID_ARGUMENT;
 
   const dtStatus status = query->impl->getPolyHeight(ref, pos, out_height);
@@ -929,8 +936,8 @@ ZrcResult zrcFindPolysAroundShape(
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (verts == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  for (int32_t i = 0; i < vert_count * 3; ++i) {
-    if (!zrc::IsFinite(verts[i])) return ZRC_ERR_INVALID_ARGUMENT;
+  for (int32_t i = 0; i < vert_count; ++i) {
+    if (!zrc::IsPosition(&verts[i * 3])) return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (max_result < 0) return ZRC_ERR_INVALID_ARGUMENT;
 

@@ -48,13 +48,7 @@ ZrcResult ValidateAllocatorHooks(const ZrcTileCacheAllocator* allocator) {
 /// DetourTileCache.cpp:673. See docs/design.md, Known upstream behaviour:
 /// dtTileCache::buildNavMeshTile, `walkableClimb / ch`.
 ZrcResult ValidateTileCacheParams(const ZrcTileCacheParams& params) {
-  if (!zrc::IsFiniteVec3(params.origin)) return ZRC_ERR_INVALID_ARGUMENT;
-  for (int i = 0; i < 3; ++i) {
-    if (params.origin[i] < -zrc::kMaxCoordinate ||
-        params.origin[i] > zrc::kMaxCoordinate) {
-      return ZRC_ERR_INVALID_ARGUMENT;
-    }
-  }
+  if (!zrc::IsPosition(params.origin)) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsFinite(params.cell_size) || !(params.cell_size > 0.f)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
@@ -96,16 +90,10 @@ ZrcResult ValidateTileCacheParams(const ZrcTileCacheParams& params) {
 /// width and height are limited to [1, 255] because dtTileCacheLayerHeader
 /// stores each as a single byte, and the sub-region fields index that grid.
 ZrcResult ValidateLayerHeader(const ZrcTileCacheLayerHeader& header) {
-  if (!zrc::IsFiniteVec3(header.bmin) || !zrc::IsFiniteVec3(header.bmax)) {
+  if (!zrc::IsPosition(header.bmin) || !zrc::IsPosition(header.bmax)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   for (int i = 0; i < 3; ++i) {
-    if (header.bmin[i] < -zrc::kMaxCoordinate ||
-        header.bmin[i] > zrc::kMaxCoordinate ||
-        header.bmax[i] < -zrc::kMaxCoordinate ||
-        header.bmax[i] > zrc::kMaxCoordinate) {
-      return ZRC_ERR_INVALID_ARGUMENT;
-    }
     if (header.bmin[i] > header.bmax[i]) return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (header.width < 1 || header.width > 255) return ZRC_ERR_INVALID_ARGUMENT;
@@ -787,12 +775,7 @@ ZrcResult zrcTileCacheAddCylinderObstacle(ZrcTileCache* cache, const float* posi
                                           ZrcObstacleRef* out_ref) {
   if (out_ref != nullptr) *out_ref = 0;
   if (cache == nullptr || cache->impl == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  if (!zrc::IsFiniteVec3(position)) return ZRC_ERR_INVALID_ARGUMENT;
-  for (int i = 0; i < 3; ++i) {
-    if (position[i] < -zrc::kMaxCoordinate || position[i] > zrc::kMaxCoordinate) {
-      return ZRC_ERR_INVALID_ARGUMENT;
-    }
-  }
+  if (!zrc::IsPosition(position)) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsFinite(radius) || !(radius > 0.f)) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsFinite(height) || height < 0.f) return ZRC_ERR_INVALID_ARGUMENT;
 
@@ -821,14 +804,10 @@ ZrcResult zrcTileCacheAddBoxObstacle(ZrcTileCache* cache, const float* bmin,
                                      const float* bmax, ZrcObstacleRef* out_ref) {
   if (out_ref != nullptr) *out_ref = 0;
   if (cache == nullptr || cache->impl == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  if (!zrc::IsFiniteVec3(bmin) || !zrc::IsFiniteVec3(bmax)) {
+  if (!zrc::IsPosition(bmin) || !zrc::IsPosition(bmax)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   for (int i = 0; i < 3; ++i) {
-    if (bmin[i] < -zrc::kMaxCoordinate || bmin[i] > zrc::kMaxCoordinate ||
-        bmax[i] < -zrc::kMaxCoordinate || bmax[i] > zrc::kMaxCoordinate) {
-      return ZRC_ERR_INVALID_ARGUMENT;
-    }
     if (bmin[i] > bmax[i]) return ZRC_ERR_INVALID_ARGUMENT;
   }
 
@@ -852,14 +831,8 @@ ZrcResult zrcTileCacheAddOrientedBoxObstacle(ZrcTileCache* cache, const float* c
                                              float y_radians, ZrcObstacleRef* out_ref) {
   if (out_ref != nullptr) *out_ref = 0;
   if (cache == nullptr || cache->impl == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  if (!zrc::IsFiniteVec3(center) || !zrc::IsFiniteVec3(half_extents)) {
+  if (!zrc::IsPosition(center) || !zrc::IsFiniteSize(half_extents)) {
     return ZRC_ERR_INVALID_ARGUMENT;
-  }
-  for (int i = 0; i < 3; ++i) {
-    if (center[i] < -zrc::kMaxCoordinate || center[i] > zrc::kMaxCoordinate) {
-      return ZRC_ERR_INVALID_ARGUMENT;
-    }
-    if (half_extents[i] < 0.f) return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (!zrc::IsFinite(y_radians)) return ZRC_ERR_INVALID_ARGUMENT;
 
@@ -904,7 +877,7 @@ ZrcResult zrcTileCacheQueryTiles(const ZrcTileCache* cache, const float* bmin,
   if (out_count == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   *out_count = 0;
   if (cache == nullptr || cache->impl == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  if (!zrc::IsFiniteVec3(bmin) || !zrc::IsFiniteVec3(bmax)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::IsPosition(bmin) || !zrc::IsPosition(bmax)) return ZRC_ERR_INVALID_ARGUMENT;
   if (max_tiles < 0) return ZRC_ERR_INVALID_ARGUMENT;
   if (max_tiles > 0 && out == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
 
@@ -1223,7 +1196,7 @@ ZrcResult zrcTileCacheLayerMarkCylinder(ZrcTileCacheLayer* layer, const float* o
                                         const float* position, float radius,
                                         float height, uint8_t area) {
   if (layer == nullptr || layer->impl == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  if (!zrc::IsFiniteVec3(origin) || !zrc::IsFiniteVec3(position)) {
+  if (!zrc::IsPosition(origin) || !zrc::IsPosition(position)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (!zrc::IsFinite(cell_size) || !(cell_size > 0.f)) return ZRC_ERR_INVALID_ARGUMENT;
@@ -1242,7 +1215,7 @@ ZrcResult zrcTileCacheLayerMarkBox(ZrcTileCacheLayer* layer, const float* origin
                                    float cell_size, float cell_height,
                                    const float* bmin, const float* bmax, uint8_t area) {
   if (layer == nullptr || layer->impl == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  if (!zrc::IsFiniteVec3(origin) || !zrc::IsFiniteVec3(bmin) || !zrc::IsFiniteVec3(bmax)) {
+  if (!zrc::IsPosition(origin) || !zrc::IsPosition(bmin) || !zrc::IsPosition(bmax)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   for (int i = 0; i < 3; ++i) {
@@ -1263,12 +1236,9 @@ ZrcResult zrcTileCacheLayerMarkOrientedBox(ZrcTileCacheLayer* layer, const float
                                            const float* center, const float* half_extents,
                                            float y_radians, uint8_t area) {
   if (layer == nullptr || layer->impl == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
-  if (!zrc::IsFiniteVec3(origin) || !zrc::IsFiniteVec3(center) ||
-      !zrc::IsFiniteVec3(half_extents)) {
+  if (!zrc::IsPosition(origin) || !zrc::IsPosition(center) ||
+      !zrc::IsFiniteSize(half_extents)) {
     return ZRC_ERR_INVALID_ARGUMENT;
-  }
-  for (int i = 0; i < 3; ++i) {
-    if (half_extents[i] < 0.f) return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (!zrc::IsFinite(cell_size) || !(cell_size > 0.f)) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsFinite(cell_height) || !(cell_height > 0.f)) return ZRC_ERR_INVALID_ARGUMENT;
