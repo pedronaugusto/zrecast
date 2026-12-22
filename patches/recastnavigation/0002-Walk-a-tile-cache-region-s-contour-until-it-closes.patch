@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Walk a tile cache region's contour until it closes
+
+walkContour stops after width * height steps. A cell is entered from up to
+four sides, so a region's walk is up to four steps a cell, and the walk ends
+one step after it is back where it started: the limit is short for every
+layer narrower than five cells, and for any region that winds. The contour is
+then cut open, its closing edge drawn across whatever lies between.
+
+A layer of one cell is the extreme: one step, one vertex, which the
+duplicate test then removes, and simplifyContour takes a remainder by the
+vertex count of 0. A layer's bytes can ask for that, so it stops a process
+that loads them. A region whose connections lead nowhere closed, which only
+bytes no layer builder wrote describe, reaches the same division.
+
+The limit is four steps a cell and the closing one, and a region left with
+no vertex has no contour, which dtBuildTileCachePolyMesh already skips.
+
+Evidence: zrecast's src/integration_test.zig, "a layer of any size is walked
+to its closing corner", takes the contour of an open layer of every size up
+to six cells a side; upstream divides by zero on the 1x1 layer, and cuts the
+others short (measured, 2026-12-22).
+---
+ DetourTileCache/Source/DetourTileCacheBuilder.cpp | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/DetourTileCache/Source/DetourTileCacheBuilder.cpp b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+index dbc09eb..4b8ea92 100644
+--- a/DetourTileCache/Source/DetourTileCacheBuilder.cpp
++++ b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+@@ -482,7 +482,9 @@ static bool walkContour(dtTileCacheLayer& layer, int x, int y, dtTempContour& co
+ 		return true;
+ 	
+ 	int dir = startDir;
+-	const int maxIter = w*h;
++	// Every cell is entered from up to four sides, and the walk closes one step
++	// after it is back where it started.
++	const int maxIter = w*h*4 + 1;
+ 	
+ 	int iter = 0;
+ 	while (iter < maxIter)
+@@ -566,6 +568,10 @@ static void simplifyContour(dtTempContour& cont, const float maxError)
+ {
+ 	cont.npoly = 0;
+ 	
++	// A region whose connections do not lead around it has no contour.
++	if (cont.nverts == 0)
++		return;
++	
+ 	for (int i = 0; i < cont.nverts; ++i)
+ 	{
+ 		int j = (i+1) % cont.nverts;

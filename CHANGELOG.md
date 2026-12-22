@@ -364,6 +364,12 @@ not express, so a port has the reason and not only the diff.
   `Allocator` is copied. The object kept a pointer into the stack of the call
   that made it, so any `Allocator` but null was a use after free from the next
   call on.
+- A compressed layer of one cell builds. Upstream's contour walk stopped after
+  width × height steps where one cell needs five, left no vertex and divided
+  by their number, so sixty bytes a host loaded could stop the process. The
+  same short limit cut open the contour of any layer narrower than five cells
+  and of any region that winds; every contour now closes, so a tile cache can
+  give such a tile more ground than it did.
 
 ## [0.1.1] - 2026-09-04
 

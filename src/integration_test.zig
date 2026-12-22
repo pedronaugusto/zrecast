@@ -3183,6 +3183,80 @@ fn openLayer(x: i32, y: i32, width: u8, height: u8) !zrecast.Serialized {
     }, heights, areas, cons, &failure);
 }
 
+/// Traces `layer`, holds every contour to the ground of its region, and
+/// returns the ground they cover together, in cells.
+fn tracedArea(layer: zrecast.TileCacheLayer) !u32 {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    const contours = try zrecast.TileCacheContourSet.init(null, layer, 1, 0, &failure);
+    defer contours.deinit();
+    var twice: u32 = 0;
+    for (0..try contours.count(&failure)) |i| {
+        const index: u32 = @intCast(i);
+        const verts = try gpa.alloc(zrecast.TileCacheContourVertex, @intCast((try contours.at(index, &failure)).vert_count));
+        defer gpa.free(verts);
+        try std.testing.expect(verts.len >= 4);
+        try contours.verts(index, 0, verts, &failure);
+        var doubled: i32 = 0;
+        for (verts, 0..) |a, k| {
+            const b = verts[(k + 1) % verts.len];
+            // An outline follows the grid, so every edge is along one axis;
+            // a contour cut open closes with one that is not.
+            try std.testing.expect(a[0] == b[0] or a[2] == b[2]);
+            doubled += @as(i32, a[0]) * b[2] - @as(i32, b[0]) * a[2];
+        }
+        twice += @abs(doubled);
+    }
+    return twice / 2;
+}
+
+test "a layer of any size is walked to its closing corner" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    var codec = StoreCodec.compressor();
+
+    const edges = [_]u8{ 1, 2, 3, 4, 5, 6, 255 };
+    for (edges) |width| for (edges) |height| {
+        const bytes = try openLayer(0, 0, width, height);
+        defer bytes.deinit();
+        const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(bytes.bytes), &failure);
+        defer layer.deinit();
+        try layer.buildRegions(1, &failure);
+        try std.testing.expectEqual(@as(u32, width) * height, try tracedArea(layer));
+
+        // And through the cache, which is how a host's bytes reach the walk.
+        const cache = try zrecast.TileCache.init(openParams(width, height, 1), &codec, null, .{ .process = WalkableFlags.process }, &failure);
+        defer cache.deinit();
+        const w: f32 = @floatFromInt(@max(width, height));
+        const mesh = try zrecast.NavMesh.initTiled(.{ .origin = .{ 0, 0, 0 }, .extent_max = .{ w, 1, w }, .tile_world_size = w, .tile_count_x = 1, .tile_count_z = 1 }, 1, 256, &failure);
+        defer mesh.deinit();
+        const ref = try cache.addTile(.init(bytes.bytes), &failure);
+        try cache.buildNavMeshTile(ref, mesh, &failure);
+        try std.testing.expect(mesh.polyCount() > 0);
+    };
+
+    // A corridor that doubles back on itself: every other row is walkable end
+    // to end, and one cell at alternate ends joins it to the next.
+    const side = 9;
+    var walkable: [side * side]bool = undefined;
+    for (&walkable, 0..) |*cell, i| {
+        const x = i % side;
+        const z = i / side;
+        cell.* = z % 2 == 0 or x == @as(usize, if (z % 4 == 1) side - 1 else 0);
+    }
+    const open = try openLayer(0, 0, side, side);
+    defer open.deinit();
+    const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(open.bytes), &failure);
+    defer layer.deinit();
+    var areas: [side * side]u8 = undefined;
+    for (&areas, walkable) |*area, cell| area.* = if (cell) zrecast.area_walkable else zrecast.area_null;
+    try layer.setAreas(0, &areas, &failure);
+    try layer.buildRegions(1, &failure);
+    try std.testing.expectEqual(@as(u32, @intCast(std.mem.count(bool, &walkable, &.{true}))), try tracedArea(layer));
+}
+
 /// The parameters of a cache of `openLayer`s of one size.
 fn openParams(width: u8, height: u8, max_tiles: i32) zrecast.TileCacheParams {
     return .{
