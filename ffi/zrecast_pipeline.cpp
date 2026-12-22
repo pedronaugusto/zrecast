@@ -323,6 +323,28 @@ ZrcResult zrcCompactHeightfieldSpans(const ZrcCompactHeightfield* field,
   return ZRC_OK;
 }
 
+namespace {
+
+/// Whether `span`, in the cell at (x, z), names only what the field has: a
+/// span of each neighbour cell it connects to, and a region it was split into.
+/// Every stage after the compact field indexes by both without a check.
+/// See docs/design.md, Known upstream behaviour: rcGetCon.
+bool SpanStaysInField(const rcCompactHeightfield& chf, int x, int z,
+                      const ZrcCompactSpan& span) {
+  if ((span.reg & ~RC_BORDER_REG) > chf.maxRegions) return false;
+  for (int dir = 0; dir < 4; ++dir) {
+    const unsigned int con = (span.con >> (dir * 6)) & 0x3f;
+    if (con == RC_NOT_CONNECTED) continue;
+    const int nx = x + rcGetDirOffsetX(dir);
+    const int nz = z + rcGetDirOffsetY(dir);
+    if (nx < 0 || nz < 0 || nx >= chf.width || nz >= chf.height) return false;
+    if (con >= chf.cells[nx + nz * chf.width].count) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
 ZrcResult zrcCompactHeightfieldSetSpans(ZrcCompactHeightfield* field,
                                         int32_t first, int32_t count,
                                         const ZrcCompactSpan* spans) {
@@ -333,7 +355,7 @@ ZrcResult zrcCompactHeightfieldSetSpans(ZrcCompactHeightfield* field,
   const ZrcResult range_ok = zrc::CheckRange(first, count, chf.spanCount);
   if (range_ok != ZRC_OK) return range_ok;
   if (count == 0) return ZRC_OK;
-  if (spans == nullptr || chf.spans == nullptr) {
+  if (spans == nullptr || chf.spans == nullptr || chf.cells == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
 
@@ -344,6 +366,22 @@ ZrcResult zrcCompactHeightfieldSetSpans(ZrcCompactHeightfield* field,
   for (int32_t i = 0; i < count; ++i) {
     if (spans[i].con >= (1u << 24) || spans[i].h >= 256u) {
       return ZRC_ERR_INVALID_ARGUMENT;
+    }
+  }
+  // A span does not know its cell, and an empty cell's index is not in order,
+  // so the cells are walked for the ones the batch covers.
+  const int64_t end = static_cast<int64_t>(first) + count;
+  for (int z = 0; z < chf.height; ++z) {
+    for (int x = 0; x < chf.width; ++x) {
+      const rcCompactCell& cell = chf.cells[x + z * chf.width];
+      const int64_t cell_first = cell.index;
+      const int64_t from = rcMax(cell_first, static_cast<int64_t>(first));
+      const int64_t to = rcMin(cell_first + cell.count, end);
+      for (int64_t i = from; i < to; ++i) {
+        if (!SpanStaysInField(chf, x, z, spans[i - first])) {
+          return ZRC_ERR_INVALID_ARGUMENT;
+        }
+      }
     }
   }
   for (int32_t i = 0; i < count; ++i) {

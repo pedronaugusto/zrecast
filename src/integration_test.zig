@@ -2191,6 +2191,61 @@ test "a span field that does not fit its packed width is refused" {
     try std.testing.expectEqual(@as(u32, 255), again[0].h);
 }
 
+test "a span connects only to spans that are there" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    const field = try scratchField();
+    defer field.deinit();
+    try field.addSpan(null, 1, 0, 0, 2, zrecast.area_walkable, 1, &failure);
+    try field.addSpan(null, 0, 1, 0, 2, zrecast.area_walkable, 1, &failure);
+    const compact = try zrecast.CompactHeightfield.init(null, 4, 2, field, &failure);
+    defer compact.deinit();
+    const info = try compact.info(&failure);
+    const gpa = std.testing.allocator;
+    const cells = try gpa.alloc(zrecast.CompactCell, @intCast(info.width * info.height));
+    defer gpa.free(cells);
+    try compact.cells(0, cells, &failure);
+    const all = try gpa.alloc(zrecast.CompactSpan, @intCast(info.span_count));
+    defer gpa.free(all);
+    try compact.spans(0, all, &failure);
+
+    // Every connection each cell's neighbours offer, and the first they do not.
+    const width: i32 = info.width;
+    var offered: u32 = 0;
+    for (cells, 0..) |cell, at| for (0..cell.count) |k| {
+        const first: u32 = @intCast(cell.index + k);
+        const original = all[first];
+        for (0..4) |d| {
+            const dir: u2 = @intCast(d);
+            const x = @as(i32, @intCast(at % @as(usize, @intCast(width)))) + zrecast.dirOffsetX(dir);
+            const z = @as(i32, @intCast(at / @as(usize, @intCast(width)))) + zrecast.dirOffsetY(dir);
+            const beyond = x < 0 or z < 0 or x >= width or z >= info.height;
+            const there: u32 = if (beyond) 0 else @intCast(cells[@intCast(x + z * width)].count);
+            for (0..there) |n| {
+                try compact.setSpans(first, &.{zrecast.setCon(original, dir, @intCast(n))}, &failure);
+                offered += 1;
+            }
+            const absent = zrecast.setCon(original, dir, there);
+            try std.testing.expectError(error.InvalidArgument, compact.setSpans(first, &.{absent}, &failure));
+            try compact.setSpans(first, &.{zrecast.setCon(original, dir, c.not_connected)}, &failure);
+        }
+        var region = original;
+        region.reg = 1;
+        try std.testing.expectError(error.InvalidArgument, compact.setSpans(first, &.{region}, &failure));
+        try compact.setSpans(first, &.{original}, &failure);
+    };
+    try std.testing.expect(offered > 0);
+
+    // One bad span refuses the batch it is in, and the field still builds.
+    const batch = try gpa.dupe(zrecast.CompactSpan, all);
+    defer gpa.free(batch);
+    for (batch) |*span| span.con = 0;
+    try std.testing.expectError(error.InvalidArgument, compact.setSpans(0, batch, &failure));
+    try compact.setSpans(0, all, &failure);
+    try compact.buildDistanceField(null, &failure);
+}
+
 test "merging two meshes that pack their polygons differently is refused" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;

@@ -406,6 +406,9 @@ not express, so a port has the reason and not only the diff.
 - `Crowd.updateDebug` records the agent it was asked for while another,
   removed in the middle of an off-mesh connection, is still crossing. It
   recorded the agent before it.
+- `CompactHeightfield.setSpans` refuses a connection to a span the neighbour
+  cell does not have, and a region the field does not have. Either sent the
+  next stage reading outside the field.
 
 ## [0.1.1] - 2026-09-04
 

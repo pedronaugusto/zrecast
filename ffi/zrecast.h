@@ -1021,7 +1021,10 @@ ZRC_API ZrcResult zrcCompactHeightfieldSpans(const ZrcCompactHeightfield* field,
 ///
 /// Every packed field is checked against the width upstream gives it, because
 /// a value that does not fit is silently truncated on the way into the
-/// bitfield and reads back as a different span.
+/// bitfield and reads back as a different span. In each direction `con` must
+/// be ZRC_NOT_CONNECTED or a span the neighbour cell has, and `reg` a region
+/// the field has been split into, or 0: every later stage indexes by them.
+/// ZRC_ERR_INVALID_ARGUMENT otherwise, with nothing written.
 ZRC_API ZrcResult zrcCompactHeightfieldSetSpans(ZrcCompactHeightfield* field,
                                                 int32_t first, int32_t count,
                                                 const ZrcCompactSpan* spans);

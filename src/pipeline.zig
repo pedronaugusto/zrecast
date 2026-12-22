@@ -542,7 +542,9 @@ pub const CompactHeightfield = struct {
     /// Writes `spans_in` back, starting at `first`. Every packed field is
     /// checked against the width upstream gives it: a value that does not
     /// fit is silently truncated on the way into the bitfield and reads
-    /// back as a different span otherwise.
+    /// back as a different span otherwise. Every direction of `con` must be
+    /// `not_connected` or a span its neighbour cell has, and `reg` a region
+    /// the field has, or 0; nothing is written on a refusal.
     pub fn setSpans(self: CompactHeightfield, first: u32, spans_in: []const CompactSpan, failure: *err.Failure) err.Error!void {
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .compact_heightfield_set_spans, error.InvalidArgument);
         const count = aegis.int.cast(i32, spans_in.len) catch return err.refuse(failure, .compact_heightfield_set_spans, error.InvalidArgument);
