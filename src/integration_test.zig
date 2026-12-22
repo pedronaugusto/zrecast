@@ -3484,6 +3484,52 @@ test "a layer outside the navmesh's grid is not built into it" {
     }
 }
 
+/// Strips two cells wide, a gap between them, that step aside at every row, so
+/// each has four corners a row. `joined` puts a row of ground across the top
+/// and makes one region of them; else neighbours lie ten cells apart in height
+/// and an empty row cuts them every `band` rows.
+fn zigzagLayer(width: u8, height: u8, shape: union(enum) { joined, band: u8 }) !zrecast.Serialized {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    const n = @as(usize, width) * height;
+    const cells = try gpa.alloc(u8, 3 * n);
+    defer gpa.free(cells);
+    const heights, const areas, const cons = .{ cells[0..n], cells[n..][0..n], cells[2 * n ..] };
+    for (0..n) |i| {
+        const x = i % width;
+        const z = i / width;
+        const aside = z % 2;
+        const strip = x >= aside and (x - aside) % 3 < 2;
+        const ground, heights[i] = switch (shape) {
+            .joined => .{ z == 0 or strip, 0 },
+            .band => |band| .{ strip and z % band != band - 1, if (strip) @intCast((((x - aside) / 3) % 2) * 10) else 0 },
+        };
+        areas[i] = if (ground) zrecast.area_walkable else 0;
+        cons[i] = onGrid(0xf, x, z, width, height);
+    }
+    var codec = StoreCodec.compressor();
+    return zrecast.buildTileCacheLayer(&codec, openHeader(0, 0, width, height), heights, areas, cons, &failure);
+}
+
+test "a long outline is made into polygons at once" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    var codec = StoreCodec.compressor();
+    const bytes = try zigzagLayer(255, 9, .joined);
+    defer bytes.deinit();
+    const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(bytes.bytes), &failure);
+    defer layer.deinit();
+    try layer.buildRegions(1, &failure);
+    try std.testing.expectEqual(1, try layer.regionCount(&failure));
+    const contours = try zrecast.TileCacheContourSet.init(null, layer, 1, 0, &failure);
+    defer contours.deinit();
+    const mesh = try zrecast.TileCachePolyMesh.init(null, contours, &failure);
+    defer mesh.deinit();
+    // Compared pair by pair after every merge, its corners take minutes.
+    try std.testing.expect((try mesh.info(&failure)).vert_count > 2000);
+}
+
 test "a region has as many neighbours as touch it" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;

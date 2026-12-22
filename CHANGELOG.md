@@ -427,6 +427,8 @@ not express, so a port has the reason and not only the diff.
 - `TileCacheLayer.buildRegions`, and with it every tile cache build, keeps all
   the neighbours of a region. A region that touched more than sixteen others,
   as ground along a railing does, wrote past an array.
+- A tile cache tile with a long outline builds in the square of its corners,
+  not the cube, into the polygons it had.
 
 ## [0.1.1] - 2026-09-04
 

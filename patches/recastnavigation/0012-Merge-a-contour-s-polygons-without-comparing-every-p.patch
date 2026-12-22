@@ -1,0 +1,236 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Merge a contour's polygons without comparing every pair again
+
+The tile cache builder merges a contour's triangles by looking for the best
+pair among all of them, merging it, and looking again at every pair. That is
+the cube of the contour's vertices: 2720 of them, which the next patch lets a
+layer have, is over three billion pairs.
+
+A merge changes two polygons. Each polygon now keeps the best it can be merged
+with, and only those a merge touched are looked at again. The pair chosen is
+the same, equals included, so the polygons are the same.
+
+Evidence: zrecast's src/integration_test.zig, "a long outline is made into
+polygons at once", builds that contour; upstream had not finished after 100
+seconds (measured, 2026-12-22).
+---
+ .../Source/DetourTileCacheBuilder.cpp         | 183 +++++++++---------
+ 1 file changed, 92 insertions(+), 91 deletions(-)
+
+diff --git a/DetourTileCache/Source/DetourTileCacheBuilder.cpp b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+index 631f0b4..c624a0c 100644
+--- a/DetourTileCache/Source/DetourTileCacheBuilder.cpp
++++ b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+@@ -1423,6 +1423,86 @@ static void mergePolys(unsigned short* pa, unsigned short* pb, int ea, int eb)
+ }
+ 
+ 
++// The best polygon after j to merge it with: the greatest merge value, and of
++// equals the first.
++static void findBestMerge(unsigned short* polys, const int npolys, const int j, const unsigned short* verts,
++						  int* bestVal, int* bestPoly)
++{
++	bestVal[j] = 0;
++	bestPoly[j] = -1;
++	for (int k = j+1; k < npolys; ++k)
++	{
++		int ea, eb;
++		const int v = getPolyMergeValue(&polys[j*MAX_VERTS_PER_POLY], &polys[k*MAX_VERTS_PER_POLY], verts, ea, eb);
++		if (v > bestVal[j])
++		{
++			bestVal[j] = v;
++			bestPoly[j] = k;
++		}
++	}
++}
++
++// Merges the best two polygons until none can be merged, of equals the first
++// pair. Each polygon keeps its best, since a merge changes no other pair.
++static void mergeAllPolys(unsigned short* polys, unsigned char* areas, int& npolys, const unsigned short* verts,
++						  int* bestVal, int* bestPoly)
++{
++	for (int j = 0; j < npolys; ++j)
++		findBestMerge(polys, npolys, j, verts, bestVal, bestPoly);
++	
++	for (;;)
++	{
++		int a = -1;
++		int bestMergeVal = 0;
++		for (int j = 0; j < npolys; ++j)
++		{
++			if (bestVal[j] > bestMergeVal)
++			{
++				bestMergeVal = bestVal[j];
++				a = j;
++			}
++		}
++		if (a == -1)
++			break;
++		
++		const int b = bestPoly[a];
++		const int last = npolys-1;
++		unsigned short* pa = &polys[a*MAX_VERTS_PER_POLY];
++		unsigned short* pb = &polys[b*MAX_VERTS_PER_POLY];
++		int ea, eb;
++		getPolyMergeValue(pa, pb, verts, ea, eb);
++		mergePolys(pa, pb, ea, eb);
++		if (b != last)
++			memcpy(pb, &polys[last*MAX_VERTS_PER_POLY], sizeof(unsigned short)*MAX_VERTS_PER_POLY);
++		if (areas)
++			areas[b] = areas[last];
++		npolys--;
++		
++		// a and b are other polygons now, and last is gone.
++		for (int j = 0; j < npolys; ++j)
++		{
++			if (j == a || j == b || bestPoly[j] == a || bestPoly[j] == b || bestPoly[j] == last)
++			{
++				findBestMerge(polys, npolys, j, verts, bestVal, bestPoly);
++				continue;
++			}
++			const int changed[2] = { a, b };
++			for (int i = 0; i < 2; ++i)
++			{
++				const int k = changed[i];
++				if (k <= j || k >= npolys)
++					continue;
++				const int v = getPolyMergeValue(&polys[j*MAX_VERTS_PER_POLY], &polys[k*MAX_VERTS_PER_POLY], verts, ea, eb);
++				if (v > bestVal[j] || (v > 0 && v == bestVal[j] && k < bestPoly[j]))
++				{
++					bestVal[j] = v;
++					bestPoly[j] = k;
++				}
++			}
++		}
++	}
++}
++
+ static void pushFront(unsigned short v, unsigned short* arr, int& an)
+ {
+ 	an++;
+@@ -1712,52 +1792,9 @@ static dtStatus removeVertex(dtTileCachePolyMesh& mesh, const unsigned short rem
+ 	if (!npolys)
+ 		return DT_SUCCESS;
+ 	
+-	// Merge polygons.
+-	int maxVertsPerPoly = MAX_VERTS_PER_POLY;
+-	if (maxVertsPerPoly > 3)
+-	{
+-		for (;;)
+-		{
+-			// Find best polygons to merge.
+-			int bestMergeVal = 0;
+-			int bestPa = 0, bestPb = 0, bestEa = 0, bestEb = 0;
+-			
+-			for (int j = 0; j < npolys-1; ++j)
+-			{
+-				unsigned short* pj = &polys[j*MAX_VERTS_PER_POLY];
+-				for (int k = j+1; k < npolys; ++k)
+-				{
+-					unsigned short* pk = &polys[k*MAX_VERTS_PER_POLY];
+-					int ea, eb;
+-					int v = getPolyMergeValue(pj, pk, mesh.verts, ea, eb);
+-					if (v > bestMergeVal)
+-					{
+-						bestMergeVal = v;
+-						bestPa = j;
+-						bestPb = k;
+-						bestEa = ea;
+-						bestEb = eb;
+-					}
+-				}
+-			}
+-			
+-			if (bestMergeVal > 0)
+-			{
+-				// Found best, merge.
+-				unsigned short* pa = &polys[bestPa*MAX_VERTS_PER_POLY];
+-				unsigned short* pb = &polys[bestPb*MAX_VERTS_PER_POLY];
+-				mergePolys(pa, pb, bestEa, bestEb);
+-				memcpy(pb, &polys[(npolys-1)*MAX_VERTS_PER_POLY], sizeof(unsigned short)*MAX_VERTS_PER_POLY);
+-				pareas[bestPb] = pareas[npolys-1];
+-				npolys--;
+-			}
+-			else
+-			{
+-				// Could not merge any polygons, stop.
+-				break;
+-			}
+-		}
+-	}
++	int bestVal[MAX_REM_EDGES];
++	int bestPoly[MAX_REM_EDGES];
++	mergeAllPolys(polys, pareas, npolys, mesh.verts, bestVal, bestPoly);
+ 	
+ 	// Store polygons.
+ 	for (int i = 0; i < npolys; ++i)
+@@ -1851,6 +1888,14 @@ dtStatus dtBuildTileCachePolyMesh(dtTileCacheAlloc* alloc,
+ 	if (!polys)
+ 		return DT_FAILURE | DT_OUT_OF_MEMORY;
+ 	
++	dtFixedArray<int> bestVal(alloc, maxVertsPerCont);
++	if (!bestVal)
++		return DT_FAILURE | DT_OUT_OF_MEMORY;
++	
++	dtFixedArray<int> bestPoly(alloc, maxVertsPerCont);
++	if (!bestPoly)
++		return DT_FAILURE | DT_OUT_OF_MEMORY;
++	
+ 	for (int i = 0; i < lcset.nconts; ++i)
+ 	{
+ 		dtTileCacheContour& cont = lcset.conts[i];
+@@ -1900,51 +1945,7 @@ dtStatus dtBuildTileCachePolyMesh(dtTileCacheAlloc* alloc,
+ 		if (!npolys)
+ 			continue;
+ 		
+-		// Merge polygons.
+-		int maxVertsPerPoly =MAX_VERTS_PER_POLY ;
+-		if (maxVertsPerPoly > 3)
+-		{
+-			for(;;)
+-			{
+-				// Find best polygons to merge.
+-				int bestMergeVal = 0;
+-				int bestPa = 0, bestPb = 0, bestEa = 0, bestEb = 0;
+-				
+-				for (int j = 0; j < npolys-1; ++j)
+-				{
+-					unsigned short* pj = &polys[j*MAX_VERTS_PER_POLY];
+-					for (int k = j+1; k < npolys; ++k)
+-					{
+-						unsigned short* pk = &polys[k*MAX_VERTS_PER_POLY];
+-						int ea, eb;
+-						int v = getPolyMergeValue(pj, pk, mesh.verts, ea, eb);
+-						if (v > bestMergeVal)
+-						{
+-							bestMergeVal = v;
+-							bestPa = j;
+-							bestPb = k;
+-							bestEa = ea;
+-							bestEb = eb;
+-						}
+-					}
+-				}
+-				
+-				if (bestMergeVal > 0)
+-				{
+-					// Found best, merge.
+-					unsigned short* pa = &polys[bestPa*MAX_VERTS_PER_POLY];
+-					unsigned short* pb = &polys[bestPb*MAX_VERTS_PER_POLY];
+-					mergePolys(pa, pb, bestEa, bestEb);
+-					memcpy(pb, &polys[(npolys-1)*MAX_VERTS_PER_POLY], sizeof(unsigned short)*MAX_VERTS_PER_POLY);
+-					npolys--;
+-				}
+-				else
+-				{
+-					// Could not merge any polygons, stop.
+-					break;
+-				}
+-			}
+-		}
++		mergeAllPolys(polys, 0, npolys, mesh.verts, bestVal, bestPoly);
+ 		
+ 		// Store polygons.
+ 		for (int j = 0; j < npolys; ++j)
