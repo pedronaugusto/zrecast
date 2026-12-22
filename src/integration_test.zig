@@ -7692,13 +7692,60 @@ test "a tile cache that runs out of memory reports it and leaks nothing" {
     try std.testing.expect(refused >= 5);
 }
 
+test "a query or a crowd that runs out of memory reports it and leaks nothing" {
+    const world = blk: {
+        zrecast.setAllocator(std.testing.allocator);
+        break :blk try World.init();
+    };
+    defer zrecast.resetAllocator();
+    defer world.deinit();
+
+    // Upstream's query makes three pools of three arrays and an open list, so a
+    // sweep that stopped short of them would refuse fewer than ten.
+    const query = try refuseEach(world, struct {
+        fn attempt(w: World) anyerror!void {
+            var failure: zrecast.Failure = .{};
+            const query = try zrecast.NavMeshQuery.init(w.mesh, 64, &failure);
+            defer query.deinit();
+            // A search touches every one of them.
+            const from = try query.findNearestPoly(fixture.start, search_extents, w.filter, &failure);
+            try std.testing.expect(from.ref != null);
+        }
+    }.attempt);
+    try std.testing.expect(query > 10);
+
+    const queue = try refuseEach(world, struct {
+        fn attempt(w: World) anyerror!void {
+            var failure: zrecast.Failure = .{};
+            const queue = try zrecast.PathQueue.init(w.mesh, 32, 64, &failure);
+            queue.deinit();
+        }
+    }.attempt);
+    try std.testing.expect(queue > query);
+
+    // The second init of a crowd frees what the first made, then fails the
+    // same ways, and the crowd is still there to be destroyed.
+    const crowd = try refuseEach(world, struct {
+        fn attempt(w: World) anyerror!void {
+            var failure: zrecast.Failure = .{};
+            const crowd = try zrecast.Crowd.init(w.mesh, 2, 0.6, &failure);
+            defer crowd.deinit();
+            _ = try crowd.addAgent(fixture.start, crowdAgentParams(0.6), &failure);
+            try crowd.reinit(w.mesh, 3, 0.6, &failure);
+            _ = try crowd.addAgent(fixture.start, crowdAgentParams(0.6), &failure);
+            try crowd.update(1.0 / 60.0, &failure);
+        }
+    }.attempt);
+    try std.testing.expect(crowd > 2 * queue);
+}
+
 test "a failure at any allocation zrecast owns is reported and leaks nothing" {
     var failure: zrecast.Failure = .{};
     // An allocation-failure sweep: the arc runs once per allocation, refusing
     // that one, and each run must return the documented error and give back
-    // every byte, through zrcNavMeshDeserialize's multi-step rollback. The bake,
-    // `NavMesh.initFromPolyMesh` and `NavMeshQuery.init` run before the sweep:
-    // upstream does not survive an allocation failure inside them.
+    // every byte, through zrcNavMeshDeserialize's multi-step rollback. The bake
+    // and `NavMesh.initFromPolyMesh` run before the sweep: upstream does not
+    // survive an allocation failure inside them.
     // See docs/design.md, Known upstream behaviour: `rcVectorBase::push_back`.
     const gpa = std.testing.allocator;
     zrecast.setAllocator(gpa);

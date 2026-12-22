@@ -108,12 +108,13 @@ inducing a failure at every allocation site in turn. Upstream's are not, and
 that cannot be fixed from outside the library; the cases are recorded with file
 and line under [Known upstream behaviour](#known-upstream-behaviour). Recast's
 own vector placement-news into the result of a failed allocation, Detour's
-BV-tree builder indexes an unchecked array, and its node pool asserts and then
-writes through the null. One case, a `dtNavMesh` whose `init` ran out of memory
+and Detour's BV-tree builder indexes an unchecked array. One case, a `dtNavMesh` whose `init` ran out of memory
 and which cannot then be destroyed, is worked around narrowly, and the bounded
 cost of that workaround is stated there. Run the bake somewhere an allocation
 failure is fatal anyway, which is where a cook already lives. The runtime half
-behaves far better, and that is the half a game links.
+survives it: a query, a tile cache and a crowd each report
+`error.OutOfMemory`, which took three of the [patches](#patches), and the test
+for each refuses every allocation its `init` makes.
 
 A free of a block the bridge did not issue, a sub-slice of one or a block
 from another allocator, never reaches the backing allocator: the header's tag
@@ -694,6 +695,8 @@ patched; it is in [Known upstream behaviour](#known-upstream-behaviour).
 | `0001` | `dtNavMeshDataSwapEndian` left an off-mesh connection's `userId` in the byte order it was in (`DetourNavMeshBuilder.cpp:794-798`), so a converted image loaded on the other machine with every id reversed, and converting there and back hid it. |
 | `0002` | `walkContour` stopped after width × height steps (`DetourTileCacheBuilder.cpp:488`) of a walk that takes up to four a cell, which cut open the contour of any layer narrower than five cells and of any region that winds; one cell gave no vertex at all, and `simplifyContour` took a remainder by that count (`:572`), an integer division by zero that a layer's bytes could ask for. |
 | `0003` | `~dtTileCache` walks `maxTiles` tiles, which `init` sets before it allocates anything and clears only after a later allocation (`DetourTileCache.cpp:91`, `:128-148`), so a cache whose `init` ran out of memory was destroyed through a null array or one never cleared. |
+| `0004` | `dtNodePool` and `dtNodeQueue` checked their allocations with `dtAssert` and then wrote to them (`DetourNode.cpp:57-65`, `:158-164`), and `dtNavMeshQuery::init` constructed both in an unchecked block, so a query that ran out of memory aborted, wrote through null, or was reported as made with a pool that had no nodes. |
+| `0005` | `dtCrowd::purge` destroys `m_maxAgents` agents, which `init` set before it allocated anything while it constructed them last (`DetourCrowd.cpp:385`, `:463-475`), so a crowd whose first or second `init` ran out of memory destroyed agents that were never made. |
 
 ### Compile-time configuration
 
@@ -753,7 +756,6 @@ under [Patches](#patches).
 | `rcNew` is `new (rcAlloc(...)) T()` with no check, so a failed allocation is a placement-new at address zero, a null dereference `rcAllocHeightfield` and friends inherit. | Worked around: a checked `zrc::RcNew` in `ffi/zrecast_internal.h` replaces it, which makes the `ZRC_ERR_OUT_OF_MEMORY` paths reachable; `dtAllocNavMesh` and `dtAllocNavMeshQuery` return null on failure and are used as they are. |
 | `rcVectorBase::push_back` placement-news through the null `allocate_and_copy` returns when `rcAlloc` fails (`RecastAlloc.h:214`), so a bake under memory pressure is a null dereference, not an error. | Not worked around, and cannot be from outside; the bake is outside the allocation-failure sweep test, which says so where it skips it. |
 | `createBVTree` allocates its item array and indexes it unchecked (`DetourNavMeshBuilder.cpp:175`), so `dtCreateNavMeshData` is a null dereference on allocation failure. | Not worked around, and cannot be from outside; it is part of the bake, outside the allocation-failure sweep. |
-| `dtNodePool` and `dtNodeQueue` check their allocations with `dtAssert` and then `memset` them (`DetourNode.cpp:64`, `:163`), a null `memset` under `NDEBUG` and an abort with asserts on, so building a query object does not survive allocation failure. | Not worked around, and cannot be from outside; the query object is outside the allocation-failure sweep. |
 | `~dtNavMesh` walks `m_tiles` for `m_maxTiles` entries (`DetourNavMesh.cpp:211`), which `dtNavMesh::init` sets before allocating the array and `memset`s only after a second allocation succeeds, so after an out-of-memory `init` the destructor dereferences null or frees garbage. | Worked around, narrowly: `FreeFailedNavMesh` in `ffi/zrecast_navmesh.cpp` releases the storage without running the destructor when `init` reports `DT_OUT_OF_MEMORY`, leaving at worst one leaked `dtMeshTile` array, the one leak the `a failure at any allocation zrecast owns` sweep permits. |
 | `rcContext` reports a stage failure as a bare `false` and sends the reason to a virtual log callback with no recording default, so a caller without a subclass learns only that one of eleven stages failed. | Worked around: `ffi/zrecast_bake.cpp` installs a context that captures the messages into the caller-supplied `ZrcBakeLog` buffer. |
 | `dtNavMesh::calcTileLoc` casts `floorf((pos[0] - m_orig[0]) / m_tileWidth)` and its z twin to `int` unchecked (`DetourNavMesh.cpp:1063-1067`), so a far position or a degenerate tile size is an out-of-range float-to-int conversion. | Refused at the boundary: the division is done in `double` and a position whose tile an `int` cannot name is refused, as are a non-finite position and a NULL `pos`. |

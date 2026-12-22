@@ -373,6 +373,10 @@ not express, so a port has the reason and not only the diff.
 - `TileCache.init` survives running out of memory. The cache upstream had
   half made was destroyed through a null or uncleared tile array; it now
   reports `error.OutOfMemory` and gives everything back.
+- `NavMeshQuery.init`, `PathQueue.init`, `Crowd.init` and `Crowd.reinit`
+  survive running out of memory. Upstream asserted, wrote through null,
+  destroyed agents it had never made, or reported success with a node pool
+  that had no nodes, which the first search then wrote through.
 
 ## [0.1.1] - 2026-09-04
 

@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Report a node pool or an open list that ran out of memory
+
+dtNodePool and dtNodeQueue allocate in their constructors and test the result
+with dtAssert, so a refused allocation is an abort with asserts on and a
+memset through null without them; a pool whose node array alone was refused
+is even reported as made, and the first search writes through null. Their
+own blocks are placement-new'd into before dtNavMeshQuery::init tests them.
+
+Each now says whether it was allocated, and dtNavMeshQuery::init, the one
+place both are made, tests the block before constructing in it and reports
+DT_OUT_OF_MEMORY for either. A pool that failed is not kept, so a later init
+starts again.
+
+Evidence: zrecast's src/integration_test.zig, "a query or a crowd that runs
+out of memory reports it and leaks nothing", refuses each allocation in turn;
+upstream crashes, making a node pool in a null block (measured, 2026-12-22).
+---
+ Detour/Include/DetourNode.h          |  6 ++++++
+ Detour/Source/DetourNavMeshQuery.cpp | 22 +++++++++++++++++++---
+ Detour/Source/DetourNode.cpp         |  7 +++----
+ 3 files changed, 28 insertions(+), 7 deletions(-)
+
+diff --git a/Detour/Include/DetourNode.h b/Detour/Include/DetourNode.h
+index 8918d46..192ec7f 100644
+--- a/Detour/Include/DetourNode.h
++++ b/Detour/Include/DetourNode.h
+@@ -85,6 +85,9 @@ public:
+ 			sizeof(dtNodeIndex)*m_hashSize;
+ 	}
+ 	
++	/// False when the constructor ran out of memory; the pool is then only fit to destroy.
++	inline bool isAllocated() const { return m_nodes && m_first && m_next; }
++	
+ 	inline int getMaxNodes() const { return m_maxNodes; }
+ 	
+ 	inline int getHashSize() const { return m_hashSize; }
+@@ -149,6 +152,9 @@ public:
+ 		sizeof(dtNode*) * (m_capacity + 1);
+ 	}
+ 	
++	/// False when the constructor ran out of memory; the queue is then only fit to destroy.
++	inline bool isAllocated() const { return m_heap != 0; }
++	
+ 	inline int getCapacity() const { return m_capacity; }
+ 	
+ private:
+diff --git a/Detour/Source/DetourNavMeshQuery.cpp b/Detour/Source/DetourNavMeshQuery.cpp
+index cebe26b..98a8ec3 100644
+--- a/Detour/Source/DetourNavMeshQuery.cpp
++++ b/Detour/Source/DetourNavMeshQuery.cpp
+@@ -162,6 +162,22 @@ dtNavMeshQuery::~dtNavMeshQuery()
+ 	dtFree(m_openList);
+ }
+ 
++/// A node pool or an open list of the given arguments, or null when any of its
++/// allocations failed.
++template<class T, class... Args>
++static T* allocNodes(Args... args)
++{
++	void* mem = dtAlloc(sizeof(T), DT_ALLOC_PERM);
++	if (!mem)
++		return 0;
++	T* nodes = new (mem) T(args...);
++	if (nodes->isAllocated())
++		return nodes;
++	nodes->~T();
++	dtFree(nodes);
++	return 0;
++}
++
+ /// @par 
+ ///
+ /// Must be the first function called after construction, before other
+@@ -183,7 +199,7 @@ dtStatus dtNavMeshQuery::init(const dtNavMesh* nav, const int maxNodes)
+ 			dtFree(m_nodePool);
+ 			m_nodePool = 0;
+ 		}
+-		m_nodePool = new (dtAlloc(sizeof(dtNodePool), DT_ALLOC_PERM)) dtNodePool(maxNodes, dtNextPow2(maxNodes/4));
++		m_nodePool = allocNodes<dtNodePool>(maxNodes, (int)dtNextPow2(maxNodes/4));
+ 		if (!m_nodePool)
+ 			return DT_FAILURE | DT_OUT_OF_MEMORY;
+ 	}
+@@ -194,7 +210,7 @@ dtStatus dtNavMeshQuery::init(const dtNavMesh* nav, const int maxNodes)
+ 	
+ 	if (!m_tinyNodePool)
+ 	{
+-		m_tinyNodePool = new (dtAlloc(sizeof(dtNodePool), DT_ALLOC_PERM)) dtNodePool(64, 32);
++		m_tinyNodePool = allocNodes<dtNodePool>(64, 32);
+ 		if (!m_tinyNodePool)
+ 			return DT_FAILURE | DT_OUT_OF_MEMORY;
+ 	}
+@@ -211,7 +227,7 @@ dtStatus dtNavMeshQuery::init(const dtNavMesh* nav, const int maxNodes)
+ 			dtFree(m_openList);
+ 			m_openList = 0;
+ 		}
+-		m_openList = new (dtAlloc(sizeof(dtNodeQueue), DT_ALLOC_PERM)) dtNodeQueue(maxNodes);
++		m_openList = allocNodes<dtNodeQueue>(maxNodes);
+ 		if (!m_openList)
+ 			return DT_FAILURE | DT_OUT_OF_MEMORY;
+ 	}
+diff --git a/Detour/Source/DetourNode.cpp b/Detour/Source/DetourNode.cpp
+index 48abbba..6d8baae 100644
+--- a/Detour/Source/DetourNode.cpp
++++ b/Detour/Source/DetourNode.cpp
+@@ -65,9 +65,9 @@ dtNodePool::dtNodePool(int maxNodes, int hashSize) :
+ 	m_next = (dtNodeIndex*)dtAlloc(sizeof(dtNodeIndex)*m_maxNodes, DT_ALLOC_PERM);
+ 	m_first = (dtNodeIndex*)dtAlloc(sizeof(dtNodeIndex)*hashSize, DT_ALLOC_PERM);
+ 
+-	dtAssert(m_nodes);
+-	dtAssert(m_next);
+-	dtAssert(m_first);
++	// Out of memory: isAllocated() says so, and init reports it.
++	if (!isAllocated())
++		return;
+ 
+ 	memset(m_first, 0xff, sizeof(dtNodeIndex)*m_hashSize);
+ 	memset(m_next, 0xff, sizeof(dtNodeIndex)*m_maxNodes);
+@@ -161,7 +161,6 @@ dtNodeQueue::dtNodeQueue(int n) :
+ 	dtAssert(m_capacity > 0);
+ 	
+ 	m_heap = (dtNode**)dtAlloc(sizeof(dtNode*)*(m_capacity+1), DT_ALLOC_PERM);
+-	dtAssert(m_heap);
+ }
+ 
+ dtNodeQueue::~dtNodeQueue()

@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Let a crowd whose init ran out of memory be destroyed
+
+dtCrowd::init sets m_maxAgents first and constructs the agents late, in the
+loop that also allocates their corridors, while purge, which the destructor
+and a second init both call, destroys m_maxAgents agents. Any allocation
+refused before or inside that loop leaves purge destroying agents through a
+null pointer, or agents never constructed, whose corridor pointers it frees.
+
+The agents are all constructed as soon as their array exists, and
+m_maxAgents is set only then.
+
+Evidence: zrecast's src/integration_test.zig, "a query or a crowd that runs
+out of memory reports it and leaks nothing", refuses each allocation of an
+init and of a second one in turn; upstream crashes, destroying agents that
+were never made (measured, 2026-12-22).
+---
+ DetourCrowd/Source/DetourCrowd.cpp | 15 ++++++++++-----
+ 1 file changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/DetourCrowd/Source/DetourCrowd.cpp b/DetourCrowd/Source/DetourCrowd.cpp
+index d7cdae0..e8c7e27 100644
+--- a/DetourCrowd/Source/DetourCrowd.cpp
++++ b/DetourCrowd/Source/DetourCrowd.cpp
+@@ -382,7 +382,6 @@ bool dtCrowd::init(const int maxAgents, const float maxAgentRadius, dtNavMesh* n
+ {
+ 	purge();
+ 	
+-	m_maxAgents = maxAgents;
+ 	m_maxAgentRadius = maxAgentRadius;
+ 
+ 	// Larger than agent radius because it is also used for agent recovery.
+@@ -391,7 +390,7 @@ bool dtCrowd::init(const int maxAgents, const float maxAgentRadius, dtNavMesh* n
+ 	m_grid = dtAllocProximityGrid();
+ 	if (!m_grid)
+ 		return false;
+-	if (!m_grid->init(m_maxAgents*4, maxAgentRadius*3))
++	if (!m_grid->init(maxAgents*4, maxAgentRadius*3))
+ 		return false;
+ 	
+ 	m_obstacleQuery = dtAllocObstacleAvoidanceQuery();
+@@ -426,9 +425,17 @@ bool dtCrowd::init(const int maxAgents, const float maxAgentRadius, dtNavMesh* n
+ 	if (!m_pathq.init(m_maxPathResult, MAX_PATHQUEUE_NODES, nav))
+ 		return false;
+ 	
+-	m_agents = (dtCrowdAgent*)dtAlloc(sizeof(dtCrowdAgent)*m_maxAgents, DT_ALLOC_PERM);
++	m_agents = (dtCrowdAgent*)dtAlloc(sizeof(dtCrowdAgent)*maxAgents, DT_ALLOC_PERM);
+ 	if (!m_agents)
+ 		return false;
++	// purge() destroys m_maxAgents agents, so they are all constructed before
++	// anything else here can fail.
++	for (int i = 0; i < maxAgents; ++i)
++	{
++		new(&m_agents[i]) dtCrowdAgent();
++		m_agents[i].active = false;
++	}
++	m_maxAgents = maxAgents;
+ 	
+ 	m_activeAgents = (dtCrowdAgent**)dtAlloc(sizeof(dtCrowdAgent*)*m_maxAgents, DT_ALLOC_PERM);
+ 	if (!m_activeAgents)
+@@ -440,8 +447,6 @@ bool dtCrowd::init(const int maxAgents, const float maxAgentRadius, dtNavMesh* n
+ 	
+ 	for (int i = 0; i < m_maxAgents; ++i)
+ 	{
+-		new(&m_agents[i]) dtCrowdAgent();
+-		m_agents[i].active = false;
+ 		if (!m_agents[i].corridor.init(m_maxPathResult))
+ 			return false;
+ 	}
