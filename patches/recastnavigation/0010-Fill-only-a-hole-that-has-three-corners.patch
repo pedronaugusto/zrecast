@@ -17,9 +17,10 @@ canRemoveVertex keeps three values for each of up to 48 edges in 48, and
 removeVertex four for each of up to 48 corners in 144. Each has its size.
 
 Evidence: zrecast's src/integration_test.zig, "a vertex whose polygons leave
-no outline is removed without one", traces a 3x3 layer; upstream indexes the
-48 corners of hole[] with 605 under the sanitizer (measured, 2026-12-22). No
-layer that overruns the other two arrays was found.
+no outline is removed without one", builds a 4x4 layer into three polygons;
+without this patch it has a fourth, whose third corner is whatever the stack
+held (measured, 2026-12-22). Other layers index the 48 corners of hole[] past
+their end. No layer that overruns the other two arrays was found.
 ---
  DetourTileCache/Source/DetourTileCacheBuilder.cpp | 8 ++++++--
  1 file changed, 6 insertions(+), 2 deletions(-)

@@ -3613,22 +3613,26 @@ test "a vertex whose polygons leave no outline is removed without one" {
     zrecast.setAllocator(gpa);
     defer zrecast.resetAllocator();
     var codec = StoreCodec.compressor();
-    const bytes = try openLayer(0, 0, 3, 3);
+    const bytes = try openLayer(0, 0, 4, 4);
     defer bytes.deinit();
     const forged = try gpa.dupe(u8, bytes.bytes);
     defer gpa.free(forged);
-    // StoreCodec stores, and the connections come last. The property over
-    // compressed layers found these: links that go one way, and portals.
-    @memcpy(forged[forged.len - 9 ..], &[_]u8{ 6, 21, 16, 14, 15, 33, 60, 13, 9 });
+    // StoreCodec stores: the heights, the areas, then the connections. A
+    // search of small layers found these: links that go one way, and portals.
+    const grids = forged[forged.len - 48 ..];
+    grids[0..16].* = .{ 0, 0, 2, 0, 2, 0, 4, 0, 2, 4, 0, 0, 2, 2, 2, 2 };
+    grids[32..48].* = .{ 70, 135, 199, 163, 110, 175, 191, 139, 78, 127, 255, 203, 12, 221, 157, 73 };
 
     const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(forged), &failure);
     defer layer.deinit();
     try layer.buildRegions(1, &failure);
-    const contours = try zrecast.TileCacheContourSet.init(null, layer, 1, 0, &failure);
+    const contours = try zrecast.TileCacheContourSet.init(null, layer, 1, 2.1, &failure);
     defer contours.deinit();
     const mesh = try zrecast.TileCachePolyMesh.init(null, contours, &failure);
     defer mesh.deinit();
     const info = try mesh.info(&failure);
+    // The two corners left over are not a fourth polygon.
+    try std.testing.expectEqual(3, info.poly_count);
     const polys = try gpa.alloc(u16, @intCast(info.poly_count * info.verts_per_poly * 2));
     defer gpa.free(polys);
     try mesh.polys(0, polys, &failure);
