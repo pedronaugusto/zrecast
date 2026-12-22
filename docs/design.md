@@ -801,8 +801,8 @@ What a host acts on:
 
 ### Moving to a new release
 
-1. Re-pin the `recastnavigation` dependency at the new tag's commit (`bay add`
-   writes the URL and hash).
+1. Re-pin the `recastnavigation` dependency at the new tag and its commit
+   (`?ref=v<version>#<commit>`; `bay add` writes the URL and hash).
 2. Update the table at the top of [The upstream](#the-upstream) and
    `zrcRecastVersion()` in `ffi/zrecast_core.cpp`.
 3. `bay test`. The `static_assert`s in `ffi/zrecast_abi.cpp` fail the build if

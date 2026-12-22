@@ -25,7 +25,7 @@
     },
     .dependencies = .{
         .recastnavigation = .{
-            .url = "git+https://github.com/recastnavigation/recastnavigation#6dc1667f580357e8a2154c28b7867bea7e8ad3a7",
+            .url = "git+https://github.com/recastnavigation/recastnavigation?ref=v1.6.0#6dc1667f580357e8a2154c28b7867bea7e8ad3a7",
             .hash = "N-V-__8AAGlkOgBJIQtSwXEF4eOCP6QRtlUavwI7EB9V8B8B",
         },
         .aegis = .{
