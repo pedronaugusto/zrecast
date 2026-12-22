@@ -1057,12 +1057,14 @@ struct ZrcTileCache {
 
 /// One decompressed layer, and the allocator that owns its buffer.
 ///
-/// dtFreeTileCacheLayer needs the same dtTileCacheAlloc that produced the
-/// layer, so the handle carries it rather than asking the caller to hand the
-/// right one back.
+/// dtFreeTileCacheLayer needs the allocator that produced the layer.
+/// `regions_built` says the last zrcTileCacheLayerBuildRegions succeeded;
+/// regCount is 0 for a layer with no walkable cell too, and a failed second
+/// build leaves it over regions half replaced.
 struct ZrcTileCacheLayer {
   dtTileCacheLayer* impl;
   zrc::HostTileCacheAlloc allocator;
+  bool regions_built;
 };
 
 struct ZrcTileCacheContourSet {

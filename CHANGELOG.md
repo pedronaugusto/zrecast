@@ -385,6 +385,11 @@ not express, so a port has the reason and not only the diff.
   takes one. The crowd, the corridor and the tile cache already refused it;
   a query, the path queue, a geometry function or a debug draw let it through,
   and `NavMeshQuery.closestPointOnPoly` at 1e20 dereferenced null.
+- `TileCacheContourSet.init` answers `error.NotFound` for a layer whose
+  regions were never built, or whose last `buildRegions` failed. It sized an
+  array for no regions and wrote past it. Drawing such a layer's regions is
+  refused the same way, and `TileCacheLayer.regions` answers for a layer that
+  has none.
 
 ## [0.1.1] - 2026-09-04
 

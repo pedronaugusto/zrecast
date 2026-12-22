@@ -835,6 +835,7 @@ ZRC_API ZrcResult zrcDebugDrawTileCacheLayerRegions(
   }
   if (!zrc::IsFinite(cs) || !(cs > 0.f)) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsFinite(ch) || !(ch > 0.f)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!layer->regions_built) return ZRC_ERR_NOT_FOUND;
   zrc::HostDebugDraw draw(*dd);
   duDebugDrawTileCacheLayerRegions(&draw, *layer->impl, cs, ch);
   return ZRC_OK;

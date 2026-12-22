@@ -688,8 +688,9 @@ pub const TileCacheContourVertex = [4]u8;
 pub const TileCacheContourSet = struct {
     handle: *c.TileCacheContourSet,
 
-    /// Traces and simplifies the outline of every region in `layer`, which
-    /// must have had its regions built. `max_error` is in cells.
+    /// Traces and simplifies the outline of every region in `layer`.
+    /// `max_error` is in cells. `error.NotFound` unless the last
+    /// `buildRegions` on `layer` succeeded.
     pub fn init(
         allocator: ?*const Allocator,
         layer: TileCacheLayer,

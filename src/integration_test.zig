@@ -3257,6 +3257,41 @@ test "a layer of any size is walked to its closing corner" {
     try std.testing.expectEqual(@as(u32, @intCast(std.mem.count(bool, &walkable, &.{true}))), try tracedArea(layer));
 }
 
+test "a layer without regions has no contours to trace" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+
+    var scratch: ScratchHooks = .{};
+    const hooks = scratch.allocator();
+    const bytes = try openLayer(0, 0, 4, 4);
+    defer bytes.deinit();
+    var codec = StoreCodec.compressor();
+    const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, &hooks, .init(bytes.bytes), &failure);
+    defer layer.deinit();
+    var ids: [16]u8 = undefined;
+
+    try std.testing.expectError(error.NotFound, zrecast.TileCacheContourSet.init(null, layer, 1, 0, &failure));
+    try std.testing.expectError(error.NotFound, layer.regions(0, &ids, &failure));
+
+    try layer.buildRegions(1, &failure);
+    try std.testing.expectEqual(@as(u32, 16), try tracedArea(layer));
+    try layer.regions(0, &ids, &failure);
+
+    // A second build that fails has already written over the first one's ids.
+    scratch.refuse = true;
+    try std.testing.expectError(error.OutOfMemory, layer.buildRegions(1, &failure));
+    scratch.refuse = false;
+    try std.testing.expectError(error.NotFound, zrecast.TileCacheContourSet.init(null, layer, 1, 0, &failure));
+
+    // A layer with nothing walkable has regions, none of them, and no contours.
+    try layer.setAreas(0, &@as([16]u8, @splat(zrecast.area_null)), &failure);
+    try layer.buildRegions(1, &failure);
+    try std.testing.expectEqual(@as(u32, 0), try layer.regionCount(&failure));
+    try std.testing.expectEqual(@as(u32, 0), try tracedArea(layer));
+    try layer.regions(0, &ids, &failure);
+}
+
 /// The parameters of a cache of `openLayer`s of one size.
 fn openParams(width: u8, height: u8, max_tiles: i32) zrecast.TileCacheParams {
     return .{
@@ -3279,6 +3314,7 @@ const ScratchHooks = struct {
     live: usize = 0,
     allocations: usize = 0,
     resets: usize = 0,
+    refuse: bool = false,
 
     fn allocator(self: *ScratchHooks) zrecast.Allocator {
         return .{ .user = self, .reset = reset, .allocate = allocate, .deallocate = deallocate };
@@ -3291,6 +3327,7 @@ const ScratchHooks = struct {
 
     fn allocate(user: ?*anyopaque, size: usize) callconv(.c) ?*anyopaque {
         const self: *ScratchHooks = @ptrCast(@alignCast(user.?));
+        if (self.refuse) return null;
         const block = std.testing.allocator.alignedAlloc(u8, .@"16", size + 16) catch return null;
         std.mem.bytesAsValue(usize, block[0..@sizeOf(usize)]).* = block.len;
         self.live += 1;

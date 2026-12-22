@@ -3510,8 +3510,9 @@ typedef struct ZrcTileCacheContourInfo {
   uint8_t area;
 } ZrcTileCacheContourInfo;
 
-/// Traces and simplifies the outline of every region in `layer`, which must
-/// have had its regions built. `max_error` is in cells.
+/// Traces and simplifies the outline of every region in `layer`. `max_error`
+/// is in cells. ZRC_ERR_NOT_FOUND unless the last
+/// zrcTileCacheLayerBuildRegions on `layer` succeeded.
 ZRC_API ZrcResult zrcTileCacheContourSetCreate(
     const ZrcTileCacheAllocator* allocator, ZrcTileCacheLayer* layer,
     int32_t walkable_climb, float max_error, ZrcTileCacheContourSet** out);

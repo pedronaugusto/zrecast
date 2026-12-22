@@ -1049,7 +1049,7 @@ ZrcResult zrcTileCacheLayerDecompress(const ZrcTileCacheCompressor* compressor,
   void* block = zrc::Alloc(sizeof(ZrcTileCacheLayer), DT_ALLOC_PERM);
   if (block == nullptr) return ZRC_ERR_OUT_OF_MEMORY;
   ZrcTileCacheLayer* handle =
-      new (block) ZrcTileCacheLayer{nullptr, zrc::HostTileCacheAlloc(allocator)};
+      new (block) ZrcTileCacheLayer{nullptr, zrc::HostTileCacheAlloc(allocator), false};
 
   // dtDecompressTileCacheLayer reads the bytes through a
   // dtTileCacheLayerHeader* (DetourTileCacheBuilder.cpp:2177), and the
@@ -1171,17 +1171,12 @@ ZrcResult zrcTileCacheLayerCons(const ZrcTileCacheLayer* layer, int32_t first,
   return ZRC_OK;
 }
 
-/// regCount is 0 both before zrcTileCacheLayerBuildRegions has run and for a
-/// layer that legitimately has no walkable cells — the same ambiguity
-/// zrcTileCacheLayerRegionCount's own doc comment describes ("or 0 before it
-/// runs"). That is the signal the header documents, so it is the one used
-/// here; dtTileCacheLayer carries no separate built/not-built flag.
 ZrcResult zrcTileCacheLayerRegions(const ZrcTileCacheLayer* layer, int32_t first,
                                    int32_t count, uint8_t* out) {
   if (layer == nullptr || layer->impl == nullptr || layer->impl->header == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
-  if (layer->impl->regCount == 0) return ZRC_ERR_NOT_FOUND;
+  if (!layer->regions_built) return ZRC_ERR_NOT_FOUND;
   const int32_t length = LayerGridLength(*layer->impl);
   const ZrcResult range_ok = zrc::CheckRange(first, count, length);
   if (range_ok != ZRC_OK) return range_ok;
@@ -1262,9 +1257,11 @@ ZrcResult zrcTileCacheLayerMarkOrientedBox(ZrcTileCacheLayer* layer, const float
 ZrcResult zrcTileCacheLayerBuildRegions(ZrcTileCacheLayer* layer, int32_t walkable_climb) {
   if (layer == nullptr || layer->impl == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   if (walkable_climb < 0) return ZRC_ERR_INVALID_ARGUMENT;
+  layer->regions_built = false;
   const dtStatus status =
       dtBuildTileCacheRegions(&layer->allocator, *layer->impl, walkable_climb);
   if (dtStatusFailed(status)) return zrc::ResultFromStatus(status);
+  layer->regions_built = true;
   return ZRC_OK;
 }
 
@@ -1282,6 +1279,9 @@ ZrcResult zrcTileCacheContourSetCreate(const ZrcTileCacheAllocator* allocator,
   if (layer == nullptr || layer->impl == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   if (walkable_climb < 0) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsFinite(max_error) || max_error < 0.f) return ZRC_ERR_INVALID_ARGUMENT;
+  // dtBuildTileCacheContours sizes its array by regCount and writes to it by
+  // the region ids of the grid, which only a build that finished makes agree.
+  if (!layer->regions_built) return ZRC_ERR_NOT_FOUND;
 
   void* block = zrc::Alloc(sizeof(ZrcTileCacheContourSet), DT_ALLOC_PERM);
   if (block == nullptr) return ZRC_ERR_OUT_OF_MEMORY;
