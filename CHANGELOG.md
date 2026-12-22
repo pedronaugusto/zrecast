@@ -400,6 +400,9 @@ not express, so a port has the reason and not only the diff.
 - A tile with more detail vertices than sixteen bits number keeps them apart. Upstream
   counted them in sixteen bits, and later polygons took the heights of
   earlier ones.
+- `CrowdNeighbour.agent` names the agent the last update found. After that
+  agent was removed it named nothing that could ever have been live, and once
+  its slot was taken it named the newcomer, at the old one's distance.
 
 ## [0.1.1] - 2026-09-04
 

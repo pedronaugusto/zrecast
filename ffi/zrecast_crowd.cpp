@@ -198,11 +198,13 @@ ZrcResult InitCrowdImpl(ZrcCrowd* crowd, const ZrcNavMesh* navmesh,
   }
   crowd->navmesh = navmesh;
 
-  const size_t serial_bytes = sizeof(uint64_t) * static_cast<size_t>(max_agents);
+  const size_t serial_bytes = sizeof(uint64_t) * 3 * static_cast<size_t>(max_agents);
   uint64_t* serial = static_cast<uint64_t*>(zrc::Alloc(serial_bytes, DT_ALLOC_PERM));
   if (serial == nullptr) return ZRC_ERR_OUT_OF_MEMORY;
   memset(serial, 0, serial_bytes);
   crowd->serial = serial;
+  crowd->issued = serial + max_agents;
+  crowd->seen = serial + 2 * static_cast<size_t>(max_agents);
   crowd->capacity = max_agents;
 
   const ZrcResult sub_ok = BuildCrowdSubHandles(crowd);
@@ -322,6 +324,7 @@ ZrcResult zrcCrowdAddAgent(ZrcCrowd* crowd, const float* position,
 
   const uint64_t serial = crowd->next_serial++;
   crowd->serial[slot] = serial;
+  crowd->issued[slot] = serial;
   if (out_ref != nullptr) *out_ref = zrc::MakeAgentRef(slot, serial);
   return ZRC_OK;
 }
@@ -536,10 +539,10 @@ ZrcResult zrcCrowdAgentNeighbours(const ZrcCrowd* crowd, ZrcAgentRef ref,
   for (int32_t i = 0; i < count; ++i) {
     const dtCrowdNeighbour& nei = ag->neis[first + i];
     // idx is a pool index by the time update() hands it back, remapped from
-    // a position in the active-agent snapshot at DetourCrowd.cpp:1110-1111;
-    // always a currently active slot, since a crowd fills neis only from
-    // agents its own update just confirmed active.
-    out[i].agent = zrc::MakeAgentRef(nei.idx, crowd->serial[nei.idx]);
+    // a position in the active-agent snapshot at DetourCrowd.cpp:1110-1111.
+    // The slot's occupant then, not now: it may have been removed since, and
+    // its slot given to another agent somewhere else.
+    out[i].agent = zrc::MakeAgentRef(nei.idx, crowd->seen[nei.idx]);
     // dist is squared despite its name and doc comment: getNeighbours passes
     // dtVlenSqr(diff) straight through addNeighbour into it
     // (DetourCrowd.cpp:211, 182) and never takes the root. Rooted here so
@@ -752,7 +755,15 @@ ZrcResult zrcCrowdUpdate(ZrcCrowd* crowd, float dt, ZrcCrowdAgentDebug* debug) {
     native_debug.vod = debug->samples != nullptr ? debug->samples->impl : nullptr;
   }
 
+  // Every list this update leaves is one it wrote: upstream skips an agent
+  // that has lost the navmesh and would leave it an older one, whose slots
+  // `seen` no longer describes.
+  for (int32_t i = 0; i < crowd->capacity; ++i) {
+    crowd->impl->getEditableAgent(i)->nneis = 0;
+  }
   crowd->impl->update(dt, debug != nullptr ? &native_debug : nullptr);
+  memcpy(crowd->seen, crowd->issued,
+         sizeof(uint64_t) * static_cast<size_t>(crowd->capacity));
   ReleaseDrainedSlots(crowd);
 
   if (debug != nullptr) {

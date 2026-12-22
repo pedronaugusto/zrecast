@@ -240,7 +240,8 @@ pub const Crowd = struct {
     }
 
     /// The same for its neighbours, nearest first. The total is
-    /// `CrowdAgent.neighbour_count`, at most `crowd_max_neighbours`.
+    /// `CrowdAgent.neighbour_count`, at most `crowd_max_neighbours`. They are
+    /// the last update's: one removed since is `error.NotFound` to any other call.
     pub fn agentNeighbours(
         self: Crowd,
         ref: AgentRef,

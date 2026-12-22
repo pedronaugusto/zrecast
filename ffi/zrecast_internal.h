@@ -1093,8 +1093,14 @@ struct ZrcCrowd {
   dtCrowd* impl;
   /// The navmesh the crowd plans against, borrowed.
   const ZrcNavMesh* navmesh;
-  /// One per slot, 0 for a free slot. `capacity` entries.
+  /// One per slot, 0 for a free slot. `capacity` entries, and the block the
+  /// two arrays below are the rest of.
   uint64_t* serial;
+  /// The last serial each slot was given, kept when its agent is removed.
+  uint64_t* issued;
+  /// `issued` as the last zrcCrowdUpdate left it: who the pool slots in the
+  /// neighbour lists that update wrote belonged to.
+  uint64_t* seen;
   int32_t capacity;
   uint64_t next_serial;
   /// Wrappers over the objects dtCrowd owns, handed out borrowed. Made once

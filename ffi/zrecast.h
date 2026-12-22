@@ -3900,8 +3900,8 @@ typedef struct ZrcCrowdCorner {
 
 /// One neighbour an agent is steering around.
 typedef struct ZrcCrowdNeighbour {
-  /// The neighbour itself. Always live: the crowd fills these during an update
-  /// from agents it has just confirmed active.
+  /// The neighbour itself, as the last update found it. An agent removed since
+  /// is still here and its reference no longer resolves, whoever has its slot.
   ZrcAgentRef agent;
   /// Distance between the two, in world units.
   float distance;

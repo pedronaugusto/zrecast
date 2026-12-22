@@ -8463,6 +8463,39 @@ test "a corridor put back on the mesh reads its gap as none" {
     try std.testing.expect(used > 0 and used < links);
 }
 
+test "a neighbour removed since the update is not whoever took its slot" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    const world = try World.init();
+    defer world.deinit();
+    const crowd = try zrecast.Crowd.init(world.mesh, 4, 0.6, &failure);
+    defer crowd.deinit();
+
+    const near = [3]f32{ fixture.start[0] + 0.8, fixture.start[1], fixture.start[2] };
+    const watcher = try crowd.addAgent(fixture.start, crowdAgentParams(0.6), &failure);
+    const leaver = try crowd.addAgent(near, crowdAgentParams(0.6), &failure);
+    try crowd.update(1.0 / 60.0, &failure);
+    var neighbours: [1]zrecast.CrowdNeighbour = undefined;
+    try std.testing.expectEqual(@as(i32, 1), (try crowd.agent(watcher, &failure)).neighbour_count);
+    try crowd.agentNeighbours(watcher, 0, &neighbours, &failure);
+    try std.testing.expectEqual(leaver, neighbours[0].agent);
+
+    try crowd.removeAgent(leaver, &failure);
+    try crowd.agentNeighbours(watcher, 0, &neighbours, &failure);
+    try std.testing.expectEqual(leaver, neighbours[0].agent);
+    try std.testing.expectError(error.NotFound, crowd.agent(neighbours[0].agent, &failure));
+
+    // The newcomer takes the slot the leaver had, a long way off.
+    const newcomer = try crowd.addAgent(fixture.goal, crowdAgentParams(0.6), &failure);
+    try std.testing.expectEqual(@as(?zrecast.AgentRef, newcomer), try crowd.agentRefAt(1, &failure));
+    try crowd.agentNeighbours(watcher, 0, &neighbours, &failure);
+    try std.testing.expectEqual(leaver, neighbours[0].agent);
+
+    try crowd.update(1.0 / 60.0, &failure);
+    try std.testing.expectEqual(@as(i32, 0), (try crowd.agent(watcher, &failure)).neighbour_count);
+}
+
 test "an agent removed mid-jump does not carry the next agent with it" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;
