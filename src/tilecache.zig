@@ -328,11 +328,11 @@ pub const TileCache = struct {
         return ref.get();
     }
 
-    /// Every layer stacked at (`tile_x`, `tile_y`), the last added first, copied
-    /// into `out`. Returns how many exist in total, whether or not every
-    /// one fit; compare it against `out.len` to see whether a larger
-    /// buffer is needed, the same rule `pipeline.Heightfield.column`
-    /// follows — a short `out` is not an error.
+    /// Every layer stacked at (`tile_x`, `tile_y`), the last added first,
+    /// copied into `out`. Returns how many exist in total, whether or not
+    /// every one fit; compare it against `out.len` to see whether a larger
+    /// buffer is needed, the same rule `pipeline.Heightfield.column` follows —
+    /// a short `out` is not an error.
     pub fn tilesAt(self: TileCache, tile_x: i32, tile_y: i32, out: []CompressedTileRef, failure: *err.Failure) err.Error!usize {
         const max_tiles = aegis.int.cast(i32, out.len) catch return err.refuse(failure, .tile_cache_tiles_at, error.InvalidArgument);
         var found: i32 = 0;
@@ -437,8 +437,8 @@ pub const TileCache = struct {
     /// whether the whole cache is now up to date: call it until it is,
     /// spending as much of a frame on it as affordable.
     ///
-    /// `error.InvalidArgument` when the cache holds a layer
-    /// outside the grid `navmesh` was made with.
+    /// `error.InvalidArgument` when the cache holds a layer outside the grid
+    /// `navmesh` was made with.
     pub fn update(self: TileCache, navmesh: NavMesh, failure: *err.Failure) err.Error!bool {
         var up_to_date: c.Bool = c.c_false;
         try err.check(failure, .tile_cache_update, c.zrcTileCacheUpdate(self.handle, navmesh.handle, &up_to_date));

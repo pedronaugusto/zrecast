@@ -23,9 +23,9 @@ namespace {
 const int32_t kMaxPolyVerts = 0x7fffffff / 3;
 
 /// Shared by every entry point that takes a `(verts, vert_count)` array:
-/// non-null, in range, and every vertex a position. `min_count` is 3 for a polygon
-/// and 1 for zrcPolyCenter, which upstream's dtCalcPolyCenter accepts down to
-/// a single indexed vertex.
+/// non-null, in range, and every vertex a position. `min_count` is 3 for a
+/// polygon and 1 for zrcPolyCenter, which upstream's dtCalcPolyCenter accepts
+/// down to a single indexed vertex.
 ZrcResult ValidateVertexArray(const float* verts, int32_t vert_count,
                               int32_t min_count) {
   if (vert_count < min_count || vert_count > kMaxPolyVerts) {

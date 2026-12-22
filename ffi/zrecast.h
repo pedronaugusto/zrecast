@@ -3064,10 +3064,10 @@ typedef struct ZrcTileCacheCompressor {
   ZrcResult (*compress)(void* user, const uint8_t* buffer, int32_t buffer_size,
                         uint8_t* compressed, int32_t max_compressed_size,
                         int32_t* out_compressed_size);
-  /// `compressed_size` is what the caller stored, and is checked not
-  /// to be negative before it reaches here: upstream computes it as a
-  /// subtraction that goes below zero for a short buffer. It is 0 for a layer
-  /// that is a header alone. See docs/design.md.
+  /// `compressed_size` is what the caller stored, and is checked not to be
+  /// negative before it reaches here: upstream computes it as a subtraction
+  /// that goes below zero for a short buffer. It is 0 for a layer that is a
+  /// header alone. See docs/design.md.
   ZrcResult (*decompress)(void* user, const uint8_t* compressed,
                           int32_t compressed_size, uint8_t* buffer,
                           int32_t max_buffer_size, int32_t* out_size);
@@ -3204,9 +3204,9 @@ ZRC_API ZrcResult zrcTileCacheTileAt(const ZrcTileCache* cache, int32_t tile_x,
                                      int32_t tile_y, int32_t tile_layer,
                                      ZrcCompressedTileRef* out_ref);
 
-/// Every layer stacked at (`tile_x`, `tile_y`), the last added first. `*out_count` is
-/// how many exist, whether or not they fit; ZRC_ERR_BUFFER_TOO_SMALL when
-/// they do not.
+/// Every layer stacked at (`tile_x`, `tile_y`), the last added first.
+/// `*out_count` is how many exist, whether or not they fit;
+/// ZRC_ERR_BUFFER_TOO_SMALL when they do not.
 ZRC_API ZrcResult zrcTileCacheTilesAt(const ZrcTileCache* cache,
                                       int32_t tile_x, int32_t tile_y,
                                       ZrcCompressedTileRef* out,
@@ -3297,10 +3297,10 @@ ZRC_API ZrcResult zrcTileCacheObstacleRefAt(const ZrcTileCache* cache,
 /// fix. See docs/design.md.
 ///
 /// ZRC_ERR_NAVMESH_FULL when every obstacle slot is taken, and
-/// ZRC_ERR_BUFFER_TOO_SMALL when the queue of 64 requests is full. Upstream reports
-/// the first as DT_OUT_OF_MEMORY, which a host would read as an allocator
-/// failure; it is the cache being full, and the cache was created for
-/// `max_obstacles`.
+/// ZRC_ERR_BUFFER_TOO_SMALL when the queue of 64 requests is full. Upstream
+/// reports the first as DT_OUT_OF_MEMORY, which a host would read as an
+/// allocator failure; it is the cache being full, and the cache was created
+/// for `max_obstacles`.
 ZRC_API ZrcResult zrcTileCacheAddCylinderObstacle(ZrcTileCache* cache,
                                                   const float* position,
                                                   float radius, float height,
@@ -3353,8 +3353,9 @@ ZRC_API ZrcResult zrcTileCacheQueryTiles(const ZrcTileCache* cache,
 /// The tiles go into `navmesh` through Detour directly, without the image
 /// validation zrcNavMeshAddTile applies; what is checked instead is where a
 /// host's data enters: the layer, the creation parameters, and the fields the
-/// mesh-process callback may write. ZRC_ERR_INVALID_ARGUMENT when the cache holds a layer outside the grid
-/// `navmesh` was created with, whichever tile is due.
+/// mesh-process callback may write. ZRC_ERR_INVALID_ARGUMENT when the cache
+/// holds a layer outside the grid `navmesh` was created with, whichever tile
+/// is due.
 ZRC_API ZrcResult zrcTileCacheUpdate(ZrcTileCache* cache, ZrcNavMesh* navmesh,
                                      ZrcBool* out_up_to_date);
 

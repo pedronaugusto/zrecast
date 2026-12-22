@@ -272,8 +272,9 @@ fn checkFnType(comptime what: []const u8, comptime Ours: type, comptime Theirs: 
 // Two caller shapes were measured miscompiled by Zig 0.16.0 (hosted CI of
 // another C binding, 2026-09-02): a float argument after more than 6
 // integer-class parameters, and a small all-float struct returned by value.
-// zrecast's boundary has neither, so it needs no forwarding shim; both counts are pinned at 0 below so a change that introduces one reopens
-// that decision explicitly.
+// zrecast's boundary has neither, so it needs no forwarding shim; both counts
+// are pinned at 0 below so a change that introduces one reopens that decision
+// explicitly.
 //=============================================================================
 
 const max_int_class_params_before_float = 6;

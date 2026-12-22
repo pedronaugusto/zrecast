@@ -509,14 +509,13 @@ not the other is silent corruption. Two checks close that.
 module alone translates `ffi/zrecast.h` as `zrecast_h`, and the check pairs
 every declaration by name: each function with the C function of the same name,
 by parameter count and by each parameter's size, alignment and scalar kind, a
-pointer's by what it points at and which side writes there;
-each type `X` with `ZrcX`, a struct field by field and by name, a callback
-signature-deep; each enumerator with its C constant; each mirrored constant
-`x` with `ZRC_X`. A declaration it does not know how to compare is a compile
-error, and the reverse sweep requires every function the header declares to be
-bound. Each comparison is shown to name a planted drift. It also counts the two
-caller shapes Zig 0.16.0 was measured to miscompile, and the
-boundary has neither.
+pointer's by what it points at and which side writes there; each type `X` with
+`ZrcX`, a struct field by field and by name, a callback signature-deep; each
+enumerator with its C constant; each mirrored constant `x` with `ZRC_X`. A
+declaration it does not know how to compare is a compile error, and the reverse
+sweep requires every function the header declares to be bound. Each comparison
+is shown to name a planted drift. It also counts the two caller shapes Zig
+0.16.0 was measured to miscompile, and the boundary has neither.
 
 `zrcAbiLayout()` reports what the C++ actually compiled to, and a test asserts
 every size and offset against the Zig declarations.

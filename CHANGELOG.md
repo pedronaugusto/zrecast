@@ -315,12 +315,11 @@ not express, so a port has the reason and not only the diff.
   behaviour and how the package is tested, folding in BINDING.md, UPSTREAM.md
   and the six files under `docs/`.
 
-- Comments are held to a cap, six lines above a declaration
-  and fourteen for a file or section header, with a stated cap of sixteen
-  for a doc block in `ffi/zrecast.h`, which holds the C contract only.
-  Rationale that lived in comments is in `docs/design.md`, whose record of
-  upstream's behaviour is now a table: one row per defect, saying what the
-  binding does about it.
+- Comments are held to a cap, six lines above a declaration and fourteen for a
+  file or section header, with a stated cap of sixteen for a doc block in
+  `ffi/zrecast.h`, which holds the C contract only. Rationale that lived in
+  comments is in `docs/design.md`, whose record of upstream's behaviour is now
+  a table: one row per defect, saying what the binding does about it.
 - A free through the allocator bridge of a block it did not issue, a
   sub-slice of one or a block from another allocator, stops a Debug or
   ReleaseSafe build with a message naming it. It used to leak silently in
@@ -366,14 +365,13 @@ not express, so a port has the reason and not only the diff.
   that made it, so any `Allocator` but null was a use after free from the next
   call on.
 - A compressed layer of one cell builds. Upstream's contour walk stopped after
-  width × height steps where one cell needs five, left no vertex and divided
-  by their number, so sixty bytes a host loaded could stop the process. The
-  same short limit cut open the contour of any layer narrower than five cells
-  and of any region that winds. An outline is now walked to its end and has
-  the room that takes, so a tile cache can give such a tile more ground than
-  it did. What still refuses a layer, with `error.BufferTooSmall`, is one that
-  runs out of numbers, at `TileCacheContourSet.init` and
-  `TileCachePolyMesh.init`.
+  width × height steps where one cell needs five, left no vertex and divided by
+  their number, so sixty bytes a host loaded could stop the process. The same
+  short limit cut open the contour of any layer narrower than five cells and of
+  any region that winds. An outline is now walked to its end and has the room
+  that takes, so a tile cache can give such a tile more ground than it did.
+  What still refuses a layer, with `error.BufferTooSmall`, is one that runs out
+  of numbers, at `TileCacheContourSet.init` and `TileCachePolyMesh.init`.
 - `TileCache.init` survives running out of memory. The cache upstream had
   half made was destroyed through a null or uncleared tile array; it now
   reports `error.OutOfMemory` and gives everything back.
@@ -394,14 +392,14 @@ not express, so a port has the reason and not only the diff.
   array for no regions and wrote past it. Drawing such a layer's regions is
   refused the same way, and `TileCacheLayer.regions` answers for a layer that
   has none.
-- A tile that could not number its own contents is `error.InvalidArgument`:
-  one whose vertices, two per off-mesh connection with them, are more than
-  sixteen bits number, or whose polygons are more than fifteen do. Forty
-  thousand connections built, validated and loaded, and a third of them led
-  somewhere else. The same limit holds for the
-  connections a tile cache's `MeshProcess` adds.
-- A tile with more detail vertices than sixteen bits number keeps them apart. Upstream
-  counted them in sixteen bits, and later polygons took the heights of
+- A tile that could not number its own contents is `error.InvalidArgument`: one
+  whose vertices, two per off-mesh connection with them, are more than sixteen
+  bits number, or whose polygons are more than fifteen do. Forty thousand
+  connections built, validated and loaded, and a third of them led somewhere
+  else. The same limit holds for the connections a tile cache's `MeshProcess`
+  adds.
+- A tile with more detail vertices than sixteen bits number keeps them apart.
+  Upstream counted them in sixteen bits, and later polygons took the heights of
   earlier ones.
 - `CrowdNeighbour.agent` names the agent the last update found. After that
   agent was removed it named nothing that could ever have been live, and once
@@ -423,8 +421,8 @@ not express, so a port has the reason and not only the diff.
   refused and the search goes on; it was refused and the search thrown away.
 - `TileCache.update` skips a tile removed while it waited to be rebuilt. It
   returned `error.InvalidArgument` for a call with nothing wrong with it.
-- A compressed layer with an area id a polygon cannot carry is refused when it is built
-  or added, not by each later rebuild of its tile.
+- A compressed layer with an area id a polygon cannot carry is refused when it
+  is built or added, not by each later rebuild of its tile.
 - A tile cache layer in which the polygons round a vertex leave no outline no
   longer reads past an array when that vertex is removed.
 - `TileCacheLayer.buildRegions`, and with it every tile cache build, keeps all
@@ -475,8 +473,8 @@ steering layer, the crowd, and the tile cache — with:
   divergence — upstream's `qsort` tie order — is documented in UPSTREAM.md
   and reported rather than promised away. `-ffp-contract=off` everywhere and
   a polynomial cosine keep architecture and libm out of the bytes.
-- A mutation-probe suite, each probe breaking one invariant and naming the
-  test that must notice; a consumer package (`tests/consumer/`) driving the
-  module and the installed C artifact the way a downstream `b.dependency`
-  does; examples that are built AND run; generated README numbers; and a
-  CI matrix over five targets.
+- A mutation-probe suite, each probe breaking one invariant and naming the test
+  that must notice; a consumer package (`tests/consumer/`) driving the module
+  and the installed C artifact the way a downstream `b.dependency` does;
+  examples that are built AND run; generated README numbers; and a CI matrix
+  over five targets.

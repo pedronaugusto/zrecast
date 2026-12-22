@@ -816,8 +816,9 @@ fn NavMeshQueryOf(comptime access: c.Access) type {
         }
 
         /// `pos` itself when it is over `ref`, seen from above, else the
-        /// closest point on `ref`'s boundary to it. Cheaper than `closestPointOnPoly` and does not consult the
-        /// detail mesh: the height is `pos`'s own inside, the edge's outside.
+        /// closest point on `ref`'s boundary to it. Cheaper than
+        /// `closestPointOnPoly` and does not consult the detail mesh: the
+        /// height is `pos`'s own inside, the edge's outside.
         pub fn closestPointOnPolyBoundary(self: Self, ref: PolyRef, pos: Vec3, failure: *err.Failure) err.Error!Vec3 {
             var point: Vec3 = undefined;
             try err.check(failure, .closest_point_on_poly_boundary, c.zrcClosestPointOnPolyBoundary(self.handle, ref, &pos, &point));
