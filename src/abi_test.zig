@@ -174,7 +174,7 @@ fn Element(comptime T: type) type {
 /// that translate-c puts before a C tag.
 fn declaredName(comptime T: type) []const u8 {
     const full = @typeName(T);
-    const last = full[(std.mem.lastIndexOfScalar(u8, full, '.') orelse return full) + 1 ..];
+    const last = full[(std.mem.findScalarLast(u8, full, '.') orelse return full) + 1 ..];
     return if (std.mem.startsWith(u8, last, "struct_")) last["struct_".len..] else last;
 }
 
@@ -195,7 +195,7 @@ fn samePointee(comptime what: []const u8, comptime ours: std.lang.Type.Pointer, 
     }
     if (by_name) {
         if (Ours == anyopaque and Theirs == anyopaque) return null;
-        const expected = namedCName(declaredName(Ours)) orelse "Zrc" ++ declaredName(Ours);
+        const expected = namedCName(declaredName(Ours)) orelse ("Zrc" ++ declaredName(Ours));
         if (std.mem.eql(u8, expected, declaredName(Theirs))) return null;
         return what ++ " points at a `" ++ declaredName(Ours) ++ "` on the Zig side but at a `" ++
             declaredName(Theirs) ++ "` in the C header";
