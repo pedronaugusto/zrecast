@@ -3355,6 +3355,57 @@ test "every object made with a tile cache allocator keeps its hooks, not the cal
     try std.testing.expectEqual(@as(usize, 0), scratch.live);
 }
 
+test "an obstacle of any size is answered at once, and marks what it covers" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    var codec = StoreCodec.compressor();
+
+    // Four tiles of eight metres, away from the origin on both sides of it.
+    const cache = try zrecast.TileCache.init(openParams(8, 8, 8), &codec, null, .{ .process = WalkableFlags.process }, &failure);
+    defer cache.deinit();
+    const mesh = try zrecast.NavMesh.initTiled(.{ .origin = .{ 0, 0, 0 }, .extent_max = .{ 16, 1, 16 }, .tile_world_size = 8, .tile_count_x = 2, .tile_count_z = 2 }, 8, 256, &failure);
+    defer mesh.deinit();
+    for ([_][2]i32{ .{ 0, 0 }, .{ 1, 0 }, .{ 0, 1 }, .{ 1, 1 } }) |at| {
+        const bytes = try openLayer(at[0], at[1], 8, 8);
+        defer bytes.deinit();
+        _ = try cache.addTile(.init(bytes.bytes), &failure);
+        try cache.buildNavMeshTilesAt(at[0], at[1], mesh, &failure);
+    }
+    const open = mesh.polyCount();
+    try std.testing.expect(open > 0);
+
+    for ([_]f32{ 1e3, 1e6, 1e9, 1e12, 1e18 }) |size| {
+        var refs: [8]zrecast.CompressedTileRef = undefined;
+        try std.testing.expectEqual(@as(usize, 4), try cache.queryTiles(@splat(-size), @splat(size), &refs, &failure));
+        // Half of the world, and a box that only reaches it.
+        try std.testing.expectEqual(@as(usize, 2), try cache.queryTiles(.{ 9, -size, -size }, @splat(size), &refs, &failure));
+        try std.testing.expectEqual(@as(usize, 0), try cache.queryTiles(.{ 17, -size, -size }, @splat(size), &refs, &failure));
+
+        const obstacles = [_]zrecast.ObstacleRef{
+            try cache.addCylinderObstacle(.{ 8, -1, 8 }, size, 4, &failure),
+            try cache.addBoxObstacle(@splat(-size), @splat(size), &failure),
+            try cache.addOrientedBoxObstacle(.{ 8, 0, 8 }, @splat(size), 0.5, &failure),
+        };
+        for (obstacles) |ref| try cache.removeObstacle(ref, &failure);
+        while (!try cache.update(mesh, &failure)) {}
+        // One at a time, each covers all of the ground, and gives it back.
+        for (0..3) |shape| {
+            const ref = switch (shape) {
+                0 => try cache.addCylinderObstacle(.{ 8, -1, 8 }, size, 4, &failure),
+                1 => try cache.addBoxObstacle(@splat(-size), @splat(size), &failure),
+                else => try cache.addOrientedBoxObstacle(.{ 8, 0, 8 }, @splat(size), 0.5, &failure),
+            };
+            while (!try cache.update(mesh, &failure)) {}
+            try std.testing.expectEqual(@as(u32, 0), mesh.polyCount());
+            try cache.removeObstacle(ref, &failure);
+            while (!try cache.update(mesh, &failure)) {}
+            try std.testing.expectEqual(open, mesh.polyCount());
+        }
+    }
+}
+
 test "an obstacle touching more tiles than the cache can track is refused" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;

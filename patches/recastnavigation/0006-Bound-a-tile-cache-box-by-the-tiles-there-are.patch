@@ -1,0 +1,158 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Bound a tile cache box by the tiles there are
+
+dtTileCache::queryTiles looks up every grid position its box covers, so an
+obstacle a thousand kilometres across is a loop of a billion hash lookups
+over a cache of a few tiles, in dtTileCache::update as well as in a direct
+call. It and the three area markers also convert a float straight to int,
+which is undefined past an int's range: on x86 the far side of a large
+obstacle becomes the most negative int, and the obstacle marks nothing.
+
+A box over more positions than the cache has tiles looks at the tiles
+instead, which gives the same answer, and counts every layer where more
+than 32 are stacked. The conversions go through
+dtFloorToCoord, which holds the result to a range every coordinate can be
+compared in.
+
+Evidence: zrecast's src/integration_test.zig, "an obstacle of any size is
+answered at once, and marks what it covers", adds and carves obstacles up to
+1e18 across; upstream does not return from the first (measured, 2026-12-22).
+---
+ .../Include/DetourTileCacheBuilder.h          | 11 ++++++
+ DetourTileCache/Source/DetourTileCache.cpp    | 30 +++++++++++++---
+ .../Source/DetourTileCacheBuilder.cpp         | 36 +++++++++----------
+ 3 files changed, 55 insertions(+), 22 deletions(-)
+
+diff --git a/DetourTileCache/Include/DetourTileCacheBuilder.h b/DetourTileCache/Include/DetourTileCacheBuilder.h
+index 9a6844c..e036cb1 100644
+--- a/DetourTileCache/Include/DetourTileCacheBuilder.h
++++ b/DetourTileCache/Include/DetourTileCacheBuilder.h
+@@ -20,6 +20,7 @@
+ #define DETOURTILECACHEBUILDER_H
+ 
+ #include "DetourAlloc.h"
++#include "DetourMath.h"
+ #include "DetourStatus.h"
+ 
+ static const int DT_TILECACHE_MAGIC = 'D'<<24 | 'T'<<16 | 'L'<<8 | 'R'; ///< 'DTLR';
+@@ -118,6 +119,16 @@ dtStatus dtDecompressTileCacheLayer(dtTileCacheAlloc* alloc, dtTileCacheCompress
+ 									unsigned char* compressed, const int compressedSize,
+ 									dtTileCacheLayer** layerOut);
+ 
++/// The integer at or below @p x, held to what a tile or a cell coordinate can be
++/// compared with. A float past an int's range has no conversion.
++inline int dtFloorToCoord(const float x)
++{
++	const float limit = 1000000000.0f;
++	if (!(x > -limit)) return -1000000000;
++	if (x > limit) return 1000000000;
++	return (int)dtMathFloorf(x);
++}
++
+ dtTileCacheContourSet* dtAllocTileCacheContourSet(dtTileCacheAlloc* alloc);
+ void dtFreeTileCacheContourSet(dtTileCacheAlloc* alloc, dtTileCacheContourSet* cset);
+ 
+diff --git a/DetourTileCache/Source/DetourTileCache.cpp b/DetourTileCache/Source/DetourTileCache.cpp
+index 83d9a43..01eb3a0 100644
+--- a/DetourTileCache/Source/DetourTileCache.cpp
++++ b/DetourTileCache/Source/DetourTileCache.cpp
+@@ -490,10 +490,32 @@ dtStatus dtTileCache::queryTiles(const float* bmin, const float* bmax,
+ 	
+ 	const float tw = m_params.width * m_params.cs;
+ 	const float th = m_params.height * m_params.cs;
+-	const int tx0 = (int)dtMathFloorf((bmin[0]-m_params.orig[0]) / tw);
+-	const int tx1 = (int)dtMathFloorf((bmax[0]-m_params.orig[0]) / tw);
+-	const int ty0 = (int)dtMathFloorf((bmin[2]-m_params.orig[2]) / th);
+-	const int ty1 = (int)dtMathFloorf((bmax[2]-m_params.orig[2]) / th);
++	const int tx0 = dtFloorToCoord((bmin[0]-m_params.orig[0]) / tw);
++	const int tx1 = dtFloorToCoord((bmax[0]-m_params.orig[0]) / tw);
++	const int ty0 = dtFloorToCoord((bmin[2]-m_params.orig[2]) / th);
++	const int ty1 = dtFloorToCoord((bmax[2]-m_params.orig[2]) / th);
++	
++	// A box over more grid positions than there are tiles looks at the tiles.
++	const double npositions = ((double)tx1 - tx0 + 1.0) * ((double)ty1 - ty0 + 1.0);
++	if (npositions > (double)m_params.maxTiles)
++	{
++		for (int i = 0; i < m_params.maxTiles; ++i)
++		{
++			const dtTileCacheLayerHeader* header = m_tiles[i].header;
++			if (!header || header->tx < tx0 || header->tx > tx1 || header->ty < ty0 || header->ty > ty1)
++				continue;
++			float tbmin[3], tbmax[3];
++			calcTightTileBounds(header, tbmin, tbmax);
++			
++			if (dtOverlapBounds(bmin,bmax, tbmin,tbmax))
++			{
++				if (n < maxResults)
++					results[n++] = getTileRef(&m_tiles[i]);
++			}
++		}
++		*resultCount = n;
++		return DT_SUCCESS;
++	}
+ 	
+ 	for (int ty = ty0; ty <= ty1; ++ty)
+ 	{
+diff --git a/DetourTileCache/Source/DetourTileCacheBuilder.cpp b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+index 4b8ea92..e3edc6b 100644
+--- a/DetourTileCache/Source/DetourTileCacheBuilder.cpp
++++ b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+@@ -1980,12 +1980,12 @@ dtStatus dtMarkCylinderArea(dtTileCacheLayer& layer, const float* orig, const fl
+ 	const float px = (pos[0]-orig[0])*ics;
+ 	const float pz = (pos[2]-orig[2])*ics;
+ 	
+-	int minx = (int)dtMathFloorf((bmin[0]-orig[0])*ics);
+-	int miny = (int)dtMathFloorf((bmin[1]-orig[1])*ich);
+-	int minz = (int)dtMathFloorf((bmin[2]-orig[2])*ics);
+-	int maxx = (int)dtMathFloorf((bmax[0]-orig[0])*ics);
+-	int maxy = (int)dtMathFloorf((bmax[1]-orig[1])*ich);
+-	int maxz = (int)dtMathFloorf((bmax[2]-orig[2])*ics);
++	int minx = dtFloorToCoord((bmin[0]-orig[0])*ics);
++	int miny = dtFloorToCoord((bmin[1]-orig[1])*ich);
++	int minz = dtFloorToCoord((bmin[2]-orig[2])*ics);
++	int maxx = dtFloorToCoord((bmax[0]-orig[0])*ics);
++	int maxy = dtFloorToCoord((bmax[1]-orig[1])*ich);
++	int maxz = dtFloorToCoord((bmax[2]-orig[2])*ics);
+ 
+ 	if (maxx < 0) return DT_SUCCESS;
+ 	if (minx >= w) return DT_SUCCESS;
+@@ -2023,12 +2023,12 @@ dtStatus dtMarkBoxArea(dtTileCacheLayer& layer, const float* orig, const float c
+ 	const float ics = 1.0f/cs;
+ 	const float ich = 1.0f/ch;
+ 
+-	int minx = (int)floorf((bmin[0]-orig[0])*ics);
+-	int miny = (int)floorf((bmin[1]-orig[1])*ich);
+-	int minz = (int)floorf((bmin[2]-orig[2])*ics);
+-	int maxx = (int)floorf((bmax[0]-orig[0])*ics);
+-	int maxy = (int)floorf((bmax[1]-orig[1])*ich);
+-	int maxz = (int)floorf((bmax[2]-orig[2])*ics);
++	int minx = dtFloorToCoord((bmin[0]-orig[0])*ics);
++	int miny = dtFloorToCoord((bmin[1]-orig[1])*ich);
++	int minz = dtFloorToCoord((bmin[2]-orig[2])*ics);
++	int maxx = dtFloorToCoord((bmax[0]-orig[0])*ics);
++	int maxy = dtFloorToCoord((bmax[1]-orig[1])*ich);
++	int maxz = dtFloorToCoord((bmax[2]-orig[2])*ics);
+ 	
+ 	if (maxx < 0) return DT_SUCCESS;
+ 	if (minx >= w) return DT_SUCCESS;
+@@ -2066,12 +2066,12 @@ dtStatus dtMarkBoxArea(dtTileCacheLayer& layer, const float* orig, const float c
+ 	float cz = (center[2] - orig[2])*ics;
+ 	
+ 	float maxr = 1.41f*dtMax(halfExtents[0], halfExtents[2]);
+-	int minx = (int)floorf(cx - maxr*ics);
+-	int maxx = (int)floorf(cx + maxr*ics);
+-	int minz = (int)floorf(cz - maxr*ics);
+-	int maxz = (int)floorf(cz + maxr*ics);
+-	int miny = (int)floorf((center[1]-halfExtents[1]-orig[1])*ich);
+-	int maxy = (int)floorf((center[1]+halfExtents[1]-orig[1])*ich);
++	int minx = dtFloorToCoord(cx - maxr*ics);
++	int maxx = dtFloorToCoord(cx + maxr*ics);
++	int minz = dtFloorToCoord(cz - maxr*ics);
++	int maxz = dtFloorToCoord(cz + maxr*ics);
++	int miny = dtFloorToCoord((center[1]-halfExtents[1]-orig[1])*ich);
++	int maxy = dtFloorToCoord((center[1]+halfExtents[1]-orig[1])*ich);
+ 
+ 	if (maxx < 0) return DT_SUCCESS;
+ 	if (minx >= w) return DT_SUCCESS;

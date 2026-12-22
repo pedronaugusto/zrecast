@@ -377,6 +377,10 @@ not express, so a port has the reason and not only the diff.
   survive running out of memory. Upstream asserted, wrote through null,
   destroyed agents it had never made, or reported success with a node pool
   that had no nodes, which the first search then wrote through.
+- An obstacle or a `TileCache.queryTiles` box of any size is answered in time
+  bounded by the tiles the cache holds, not by the size of the box: a cylinder
+  of a million metres did not return. A large one also marks what it covers,
+  where its far side overflowed an `int` and it could mark nothing.
 
 ## [0.1.1] - 2026-09-04
 

@@ -697,6 +697,7 @@ patched; it is in [Known upstream behaviour](#known-upstream-behaviour).
 | `0003` | `~dtTileCache` walks `maxTiles` tiles, which `init` sets before it allocates anything and clears only after a later allocation (`DetourTileCache.cpp:91`, `:128-148`), so a cache whose `init` ran out of memory was destroyed through a null array or one never cleared. |
 | `0004` | `dtNodePool` and `dtNodeQueue` checked their allocations with `dtAssert` and then wrote to them (`DetourNode.cpp:57-65`, `:158-164`), and `dtNavMeshQuery::init` constructed both in an unchecked block, so a query that ran out of memory aborted, wrote through null, or was reported as made with a pool that had no nodes. |
 | `0005` | `dtCrowd::purge` destroys `m_maxAgents` agents, which `init` set before it allocated anything while it constructed them last (`DetourCrowd.cpp:385`, `:463-475`), so a crowd whose first or second `init` ran out of memory destroyed agents that were never made. |
+| `0006` | `dtTileCache::queryTiles` looks up every grid position a box covers (`DetourTileCache.cpp:492-520`) and it and the three area markers convert a float straight to `int`, so a large obstacle was a loop with no useful end, and on x86 one past an `int`'s range marked nothing. |
 
 ### Compile-time configuration
 
