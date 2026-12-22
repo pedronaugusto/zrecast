@@ -264,17 +264,18 @@ pub const Crowd = struct {
     }
 
     /// Copies polygons of the agent's corridor into `out`, starting at
-    /// `first`, in walking order.
+    /// `first`, in walking order. An entry is `.none` where the crowd put the
+    /// agent back on the mesh after its polygon went: see `PathCorridor.path`.
     pub fn agentCorridorPath(
         self: Crowd,
         ref: AgentRef,
         first: u32,
-        out: []PolyRef,
+        out: []c.Maybe(PolyRef),
         failure: *err.Failure,
     ) err.Error!void {
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .crowd_agent_corridor_path, error.InvalidArgument);
         const count = aegis.int.cast(i32, out.len) catch return err.refuse(failure, .crowd_agent_corridor_path, error.InvalidArgument);
-        const ptr: ?[*]PolyRef = if (out.len == 0) null else out.ptr;
+        const ptr: ?[*]c.Maybe(PolyRef) = if (out.len == 0) null else out.ptr;
         try err.check(failure, .crowd_agent_corridor_path, c.zrcCrowdAgentCorridorPath(self.handle, ref, first_i, count, ptr));
     }
 
@@ -1023,11 +1024,12 @@ pub const PathCorridor = struct {
     }
 
     /// Copies polygons of the corridor into `out`, starting at `first`, in
-    /// walking order.
-    pub fn path(self: PathCorridor, first: u32, out: []PolyRef, failure: *err.Failure) err.Error!void {
+    /// walking order. After `fixStart` the second entry is `.none`: the gap
+    /// between the polygon the agent was put on and the path it was following.
+    pub fn path(self: PathCorridor, first: u32, out: []c.Maybe(PolyRef), failure: *err.Failure) err.Error!void {
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .path_corridor_path, error.InvalidArgument);
         const count = aegis.int.cast(i32, out.len) catch return err.refuse(failure, .path_corridor_path, error.InvalidArgument);
-        const ptr: ?[*]PolyRef = if (out.len == 0) null else out.ptr;
+        const ptr: ?[*]c.Maybe(PolyRef) = if (out.len == 0) null else out.ptr;
         try err.check(failure, .path_corridor_path, c.zrcPathCorridorPath(self.handle, first_i, count, ptr));
     }
 };

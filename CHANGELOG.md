@@ -23,6 +23,7 @@ not express, so a port has the reason and not only the diff.
   `CrowdAgentDebug.agent`. A buffer or field the boundary may fill with
   "none" holds `Maybe(PolyRef)`, read with `get()`: `findStraightPath`'s
   `out_refs`, the searches' `out_parents`, `polyWallSegments`' `out_refs`,
+  `PathCorridor.path` and `Crowd.agentCorridorPath`, the `ref` of `Link`,
   `TileInfo.next_tile`, `PathCorridorInfo.first_poly` and `last_poly`,
   `CrowdAgent.target_ref`, `CrowdCorner.poly` and the off-mesh animation's
   `poly`.
@@ -233,7 +234,7 @@ not express, so a port has the reason and not only the diff.
   `c.zrcQueryPolygonsBatched`, `c.zrcRaycast`, `c.zrcSlicedFindPathInit`.
 - These names are what they were, apart from the entries above. In 0.1.1 they
   led to two files that Zig 0.17 does not parse, so no tool compares them: `Allocator`, `BvNode`, `CompressedTileInfo`, `Compressor`,
-  `HeightfieldLayer`, `HeightfieldLayerSet`, `Link`, `MeshProcess`,
+  `HeightfieldLayer`, `HeightfieldLayerSet`, `MeshProcess`,
   `NavMeshParams`, `ObstacleInfo`, `ObstacleShape`, `ObstacleState`,
   `OffMeshConnection`, `PolyInfo`, `PolyType`, `Range`, `Serialized`,
   `TileAuthoring`, `TileCache`, `TileCacheBuildParams`,

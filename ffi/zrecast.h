@@ -1877,7 +1877,7 @@ ZRC_API ZrcResult zrcNavMeshTilePolyRef(const ZrcNavMesh* navmesh,
 
 /// One link: an edge from a polygon to a neighbour it can be walked to.
 typedef struct ZrcLink {
-  /// The polygon on the other side.
+  /// The polygon on the other side, or 0 for a slot no polygon has used.
   ZrcPolyRef ref;
   /// The next link of the same polygon, or ZRC_NULL_LINK.
   uint32_t next;
@@ -4093,7 +4093,8 @@ ZRC_API ZrcResult zrcCrowdAgentCorridorInfo(const ZrcCrowd* crowd,
                                             ZrcPathCorridorInfo* out);
 
 /// Copies `count` polygons of the agent's corridor from `first`, in walking
-/// order. The total is ZrcPathCorridorInfo::path_count.
+/// order. The total is ZrcPathCorridorInfo::path_count. An entry is 0 where the
+/// crowd put the agent back on the mesh, as zrcPathCorridorFixStart does.
 ZRC_API ZrcResult zrcCrowdAgentCorridorPath(const ZrcCrowd* crowd,
                                             ZrcAgentRef ref, int32_t first,
                                             int32_t count, ZrcPolyRef* out);
@@ -4609,6 +4610,8 @@ ZRC_API ZrcResult zrcPathCorridorInfo(const ZrcPathCorridor* corridor,
                                       ZrcPathCorridorInfo* out);
 
 /// Copies `count` polygons of the corridor from `first`, in walking order.
+/// After zrcPathCorridorFixStart the second is 0: the gap between the polygon
+/// the agent was put on and the path it was following.
 ZRC_API ZrcResult zrcPathCorridorPath(const ZrcPathCorridor* corridor,
                                       int32_t first, int32_t count,
                                       ZrcPolyRef* out);

@@ -5676,7 +5676,7 @@ test "the links read back are the links a path walked" {
             // A chain longer than the tile's whole link array is a cycle.
             try std.testing.expect(steps <= link_capacity);
             const link = try world.mesh.tileLink(tile, at, &failure);
-            if (link.ref == to) found = true;
+            if (link.ref.get() == to) found = true;
             at = link.next;
         }
         try std.testing.expect(found);
@@ -7594,7 +7594,7 @@ test "the polygons around a circle form a tree the corridor walks back up" {
         while (at != zrecast.null_link) : (steps += 1) {
             try std.testing.expect(steps <= link_capacity);
             const link = try world.mesh.tileLink(tile, at, &failure);
-            if (link.ref == to) linked = true;
+            if (link.ref.get() == to) linked = true;
             at = link.next;
         }
         try std.testing.expect(linked);
@@ -8414,6 +8414,53 @@ test "a debug view that outlived its agent does not stop the crowd" {
     const dz = after.position[2] - before.position[2];
     try std.testing.expect(dx * dx + dz * dz > 0.25);
     try std.testing.expect(try crowd.velocitySampleCount(&failure) > 0);
+}
+
+test "a corridor put back on the mesh reads its gap as none" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    const corridor = try zrecast.PathCorridor.init(16, &failure);
+    defer corridor.deinit();
+
+    const gone = try zrecast.PolyRef.fromRaw(5);
+    const safe = try zrecast.PolyRef.fromRaw(7);
+    try corridor.reset(gone, .{ 0, 0, 0 }, &failure);
+    try std.testing.expect(try corridor.fixStart(safe, .{ 1, 0, 0 }, &failure));
+    var path: [3]zrecast.Maybe(zrecast.PolyRef) = undefined;
+    try corridor.path(0, &path, &failure);
+    try std.testing.expectEqual(safe, path[0].get().?);
+    try std.testing.expectEqual(@as(?zrecast.PolyRef, null), path[1].get());
+    try std.testing.expectEqual(gone, path[2].get().?);
+
+    // The crowd's own corridors read the same way.
+    const world = try World.init();
+    defer world.deinit();
+    const crowd = try zrecast.Crowd.init(world.mesh, 1, 0.6, &failure);
+    defer crowd.deinit();
+    const agent = try crowd.addAgent(fixture.start, crowdAgentParams(0.6), &failure);
+    const goal = try world.query.findNearestPoly(fixture.goal, search_extents, world.filter, &failure);
+    try crowd.requestMoveTarget(agent, goal.ref.?, goal.point, &failure);
+    for (0..8) |_| try crowd.update(1.0 / 60.0, &failure);
+    const info = try crowd.agentCorridor(agent, &failure);
+    var walked: [64]zrecast.Maybe(zrecast.PolyRef) = undefined;
+    const count: usize = @intCast(info.path_count);
+    try crowd.agentCorridorPath(agent, 0, walked[0..count], &failure);
+    for (walked[0..count]) |entry| try std.testing.expect(entry.get() != null);
+    try std.testing.expectEqual(info.first_poly, walked[0]);
+
+    // A link slot no polygon has used names none.
+    const tile = try onlyTile(world.mesh);
+    const links: u32 = @intCast((try world.mesh.tileInfo(tile, &failure)).max_link_count);
+    var used: u32 = 0;
+    for (0..links) |i| {
+        const link = try world.mesh.tileLink(tile, @intCast(i), &failure);
+        if (link.ref.get()) |ref| {
+            _ = try world.mesh.polyInfo(ref, &failure);
+            used += 1;
+        }
+    }
+    try std.testing.expect(used > 0 and used < links);
 }
 
 test "an agent removed mid-jump does not carry the next agent with it" {

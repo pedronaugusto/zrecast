@@ -569,7 +569,8 @@ pub const PolyInfo = extern struct {
 
 /// One link: an edge from a polygon to a neighbour it can be walked to.
 pub const Link = extern struct {
-    ref: PolyRef,
+    /// `.none` for a slot no polygon has used.
+    ref: Maybe(PolyRef),
     next: u32,
     edge: u8,
     side: u8,
@@ -2690,7 +2691,7 @@ pub extern fn zrcCrowdAgentCorridorPath(
     ref: AgentRef,
     first: i32,
     count: i32,
-    out: ?[*]PolyRef,
+    out: ?[*]Maybe(PolyRef),
 ) Result;
 pub extern fn zrcCrowdAgentBoundaryCenter(crowd: *const Crowd, ref: AgentRef, out: *[3]f32) Result;
 pub extern fn zrcCrowdAgentBoundarySegmentCount(
@@ -2971,7 +2972,7 @@ pub extern fn zrcPathCorridorPath(
     corridor: *const PathCorridor,
     first: i32,
     count: i32,
-    out: ?[*]PolyRef,
+    out: ?[*]Maybe(PolyRef),
 ) Result;
 
 pub extern fn zrcMergeCorridorStartMoved(
