@@ -1,4 +1,5 @@
 const std = @import("std");
+const retrofit = @import("retrofit");
 
 /// Recast — the navmesh baker.
 ///
@@ -102,13 +103,16 @@ const Variant = struct {
 };
 
 /// What a project that depends on zrecast builds: the static `zrecast` library
-/// (Recast and Detour at the pinned commit plus the FFI layer in ffi/) and the
-/// `zrecast` module over it.
+/// (Recast and Detour at the pinned commit with patches/recastnavigation
+/// applied, plus the FFI layer in ffi/) and the `zrecast` module over it.
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const lib = library(b, target, optimize, .shipped(optimize));
+    // The one tree the library, the fixtures and the bench compile.
+    const upstream = patchedUpstream(b);
+    b.addNamedLazyPath("recastnavigation", upstream);
+    const lib = library(b, upstream, target, optimize, .shipped(optimize));
     // Registered unconditionally: `std.Build.Dependency.artifact` scans the
     // dependency's install step, so an artifact not installed here is one
     // `dep.artifact("zrecast")` cannot find.
@@ -125,21 +129,32 @@ pub fn build(b: *std.Build) void {
     module.linkLibrary(lib);
 }
 
-/// The C library: upstream's translation units, plus the zrecast FFI layer.
-fn library(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, variant: Variant) *std.Build.Step.Compile {
+/// Upstream's headers and sources at the pinned commit with
+/// patches/recastnavigation applied.
+fn patchedUpstream(b: *std.Build) std.Build.LazyPath {
     const upstream = b.dependency("recastnavigation", .{});
+    const sources = b.addWriteFiles();
+    for ([_][]const u8{ "Recast", "Detour", "DetourTileCache", "DetourCrowd", "DebugUtils" }) |name| {
+        _ = sources.addCopyDirectory(upstream.path(name), name, .{ .include_extensions = &.{ ".h", ".cpp" } });
+    }
+    return retrofit.patched(b, sources.getDirectory(), b.path("patches/recastnavigation"));
+}
+
+/// The C library: the patched upstream's translation units, plus the zrecast
+/// FFI layer.
+fn library(b: *std.Build, upstream: std.Build.LazyPath, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, variant: Variant) *std.Build.Step.Compile {
     const lib = b.addLibrary(.{
         .name = "zrecast",
         .linkage = .static,
         .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true, .sanitize_c = variant.sanitize }),
     });
     if (target.result.abi != .msvc) lib.root_module.link_libcpp = true;
-    for (upstream_includes) |path| lib.root_module.addIncludePath(upstream.path(path));
+    for (upstream_includes) |path| lib.root_module.addIncludePath(upstream.path(b, path));
     lib.root_module.addIncludePath(b.path("ffi"));
 
     const upstream_flags = compileFlags(b, target, false, variant.asserts);
     for ([_][]const []const u8{ &recast_sources, &detour_sources, &detour_tile_cache_sources, &detour_crowd_sources, &debug_utils_sources }) |files| {
-        lib.root_module.addCSourceFiles(.{ .root = upstream.path(""), .files = files, .flags = upstream_flags });
+        lib.root_module.addCSourceFiles(.{ .root = upstream, .files = files, .flags = upstream_flags });
     }
     lib.root_module.addCSourceFiles(.{ .files = &zrecast_ffi_sources, .flags = compileFlags(b, target, true, variant.asserts) });
 
@@ -194,6 +209,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     const preflight = tools.preflight;
     const package = b.dependency("zrecast", .{ .target = target, .optimize = optimize });
     const p = package.builder;
+    const patched = package.namedLazyPath("recastnavigation");
 
     const test_step = b.step("test", "Run the zrecast tests");
     const check_step = b.step("check", "Compile the zrecast tests, examples and library variants without running them");
@@ -217,7 +233,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     // by its name, so the same properties in three binaries contend for one.
     const ubsan_step = b.step("test-ubsan", "Run the zrecast tests against the sanitized C++ alone");
     for (arms) |arm| {
-        const tests = suite(b, p, target, optimize, arm.name, arm.variant, filters);
+        const tests = suite(b, p, patched, target, optimize, arm.name, arm.variant, filters);
         const run = b.addRunArtifact(tests);
         test_step.dependOn(&run.step);
         if (arm.fuzzed) ubsan_step.dependOn(&run.step);
@@ -235,7 +251,7 @@ pub fn dev(b: *std.Build, tools: type) void {
         .{ .name = "zrecast-c-smoke-ubsan", .variant = .{ .asserts = asserts, .sanitize = .full } },
     };
     for (smokes) |arm| {
-        const linked = if (arm.variant.sanitize == .off) package.artifact("zrecast") else library(p, target, optimize, arm.variant);
+        const linked = if (arm.variant.sanitize == .off) package.artifact("zrecast") else library(p, patched, target, optimize, arm.variant);
         const c_smoke = b.addExecutable(.{
             .name = arm.name,
             .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
@@ -244,7 +260,7 @@ pub fn dev(b: *std.Build, tools: type) void {
         c_smoke.root_module.addIncludePath(p.path("tests"));
         c_smoke.root_module.addCSourceFile(.{ .file = p.path("tests/c_smoke.c"), .flags = &.{ "-std=c11", "-Wall", "-Wextra" } });
         c_smoke.root_module.linkLibrary(linked);
-        c_smoke.root_module.linkLibrary(fixtureLibrary(b, p, target, optimize, arm.variant, linked));
+        c_smoke.root_module.linkLibrary(fixtureLibrary(b, p, patched, target, optimize, arm.variant, linked));
         test_step.dependOn(&b.addRunArtifact(c_smoke).step);
         check_step.dependOn(&c_smoke.step);
     }
@@ -276,7 +292,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     }
 
     // The variant no arm above links: the asserts flipped under the sanitizer.
-    const flipped = library(p, target, optimize, .{ .asserts = !asserts, .sanitize = .full });
+    const flipped = library(p, patched, target, optimize, .{ .asserts = !asserts, .sanitize = .full });
     test_step.dependOn(&flipped.step);
     check_step.dependOn(&flipped.step);
 
@@ -331,7 +347,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     for (determinism_targets) |entry| {
         const resolved = b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = entry.triple }) catch @panic("a determinism target does not parse"));
         determinism.addArgs(&.{ entry.triple, entry.group, entry.runner });
-        determinism.addArtifactArg2(suite(b, p, resolved, .debug, b.fmt("zrecast-tests-{s}", .{entry.triple}), .{ .asserts = true }, &.{}), .{});
+        determinism.addArtifactArg2(suite(b, p, patched, resolved, .debug, b.fmt("zrecast-tests-{s}", .{entry.triple}), .{ .asserts = true }, &.{}), .{});
     }
 
     // The hardened tier fuzzes the properties in src/integration_test.zig,
@@ -369,7 +385,7 @@ fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
         .link_libc = true,
     });
     if (target.result.abi != .msvc) baseline.link_libcpp = true;
-    for (upstream_includes) |path| baseline.addIncludePath(p.dependency("recastnavigation", .{}).path(path));
+    for (upstream_includes) |path| baseline.addIncludePath(package.namedLazyPath("recastnavigation").path(b, path));
     baseline.addCSourceFile(.{ .file = p.path("bench/baseline.cpp"), .flags = compileFlags(b, target, true, Variant.shipped(optimize).asserts) });
     baseline.linkLibrary(package.artifact("zrecast"));
     // Its polygon references are the binding's type, the same four bytes.
@@ -381,8 +397,8 @@ fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
 }
 
 /// The suite, against the package's library built as `variant`.
-fn suite(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, name: []const u8, variant: Variant, filters: []const []const u8) *std.Build.Step.Compile {
-    const lib = library(p, target, optimize, variant);
+fn suite(b: *std.Build, p: *std.Build, patched: std.Build.LazyPath, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, name: []const u8, variant: Variant, filters: []const []const u8) *std.Build.Step.Compile {
+    const lib = library(p, patched, target, optimize, variant);
     const tests = b.addTest(.{
         .name = name,
         .filters = filters,
@@ -399,7 +415,7 @@ fn suite(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, optimiz
     built.addOption(bool, "asserts", variant.asserts);
     tests.root_module.addOptions("zrecast_variant", built);
     tests.root_module.linkLibrary(lib);
-    tests.root_module.linkLibrary(fixtureLibrary(b, p, target, optimize, variant, lib));
+    tests.root_module.linkLibrary(fixtureLibrary(b, p, patched, target, optimize, variant, lib));
     // The surface check reads the header translated as `zrecast_h`, on the
     // test module alone, never on the shipped one.
     const header = b.addTranslateC(.{ .root_source_file = p.path("ffi/zrecast.h"), .target = target, .optimize = optimize, .link_libc = true });
@@ -414,7 +430,7 @@ fn suite(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, optimiz
 /// (tests/fixture.cpp), and tests/reference.cpp, which restates upstream's
 /// inline vector and scalar math so the Zig ports can be compared against it
 /// bit for bit. Built as the arm's library is built.
-fn fixtureLibrary(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, variant: Variant, linked: *std.Build.Step.Compile) *std.Build.Step.Compile {
+fn fixtureLibrary(b: *std.Build, p: *std.Build, patched: std.Build.LazyPath, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, variant: Variant, linked: *std.Build.Step.Compile) *std.Build.Step.Compile {
     const fixture = b.addLibrary(.{
         .name = "zrecast-fixture",
         .linkage = .static,
@@ -422,8 +438,8 @@ fn fixtureLibrary(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget
     });
     if (target.result.abi != .msvc) fixture.root_module.link_libcpp = true;
     fixture.root_module.addIncludePath(p.path("tests"));
-    fixture.root_module.addIncludePath(p.dependency("recastnavigation", .{}).path("Recast/Include"));
-    fixture.root_module.addIncludePath(p.dependency("recastnavigation", .{}).path("Detour/Include"));
+    fixture.root_module.addIncludePath(patched.path(b, "Recast/Include"));
+    fixture.root_module.addIncludePath(patched.path(b, "Detour/Include"));
     fixture.root_module.addCSourceFiles(.{ .root = p.path("."), .files = &.{ "tests/fixture.cpp", "tests/reference.cpp" }, .flags = compileFlags(b, target, true, variant.asserts) });
     fixture.root_module.sanitize_c = variant.sanitize;
     fixture.root_module.linkLibrary(linked);

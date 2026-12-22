@@ -356,6 +356,10 @@ not express, so a port has the reason and not only the diff.
   read and written under a lock. A thread installing one while another baked
   or failed an assertion read them unsynchronised, and could see half of the
   old value and half of the new.
+- `swapImageEndian` swaps an off-mesh connection's `user_id`. Upstream's swap
+  leaves that one field in the order it was, so an image converted for a
+  machine of the other byte order gave every id back reversed there. The build
+  applies the fix to a copy of upstream (`patches/recastnavigation`).
 
 ## [0.1.1] - 2026-09-04
 

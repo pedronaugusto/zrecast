@@ -5,8 +5,10 @@
   "test_roots": ["src/zrecast.zig"],
   "test_dependencies": ["shakedown", "zrecast_h", "zrecast_variant"],
   "shipped": {
-    "ffi": "the C boundary: the library compiles its translation units, and the installed header is ffi/zrecast.h"
+    "ffi": "the C boundary: the library compiles its translation units, and the installed header is ffi/zrecast.h",
+    "patches": "the defect fixes the build applies to recastnavigation before it compiles it"
   },
+  "binary": ["patches/**/*.patch"],
   "docs": {
     "zig build docs -- usage": {
       "source": "examples/usage.zig",

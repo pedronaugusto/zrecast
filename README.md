@@ -2,8 +2,8 @@
 
 Zig bindings for [recastnavigation](https://github.com/recastnavigation/recastnavigation):
 Recast bakes a navigation mesh out of level geometry, and Detour paths over
-that mesh at runtime. Upstream v1.6.0 is a pinned dependency, which
-`build.zig` compiles unmodified.
+that mesh at runtime. Upstream v1.6.0 is a pinned dependency,
+compiled with only the defect fixes in `patches/recastnavigation` applied.
 
 ## Usage
 

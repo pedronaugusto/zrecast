@@ -767,6 +767,41 @@ test "an image survives a round trip through the opposite byte order" {
     );
 }
 
+test "every field of an image is swapped, an off-mesh connection's user id with the rest" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+
+    // A swap there and back cannot see a field neither half touches, so this
+    // reads the swapped bytes themselves. See docs/design.md, Patches.
+    const poly = try bakeFixture(null);
+    defer poly.deinit();
+    var link = wallJump(true);
+    link.user_id = 0x11223344;
+    const links = [_]zrecast.OffMeshConnection{link};
+    const mesh = try zrecast.NavMesh.initFromPolyMesh(poly, .{ .connections = &links }, &failure);
+    defer mesh.deinit();
+    const image = try mesh.serialize(&failure);
+    defer image.deinit();
+    const foreign = try zrecast.swapImageEndian(.init(image.bytes), true, &failure);
+    defer foreign.deinit();
+
+    // One dtOffMeshConnection: seven floats, the polygon's index, two single
+    // bytes, and the user id.
+    const layout = try zrecast.tileLayout(.init(image.bytes), &failure);
+    try std.testing.expectEqual(@as(usize, 36), layout.off_mesh_cons.len);
+    const native = layout.off_mesh_cons.of(image.bytes)[0..36];
+    const swapped = layout.off_mesh_cons.of(foreign.bytes)[0..36];
+    try std.testing.expectEqual(link.user_id, std.mem.bytesToValue(u32, native[32..36]));
+    for (0..7) |i| {
+        try std.testing.expectEqual(@byteSwap(std.mem.bytesToValue(u32, native[i * 4 ..][0..4])), std.mem.bytesToValue(u32, swapped[i * 4 ..][0..4]));
+    }
+    try std.testing.expectEqual(@byteSwap(std.mem.bytesToValue(u16, native[28..30])), std.mem.bytesToValue(u16, swapped[28..30]));
+    try std.testing.expectEqualSlices(u8, native[30..32], swapped[30..32]);
+    try std.testing.expectEqual(@byteSwap(link.user_id), std.mem.bytesToValue(u32, swapped[32..36]));
+}
+
 test "every truncation of a valid navmesh image is rejected" {
     var failure: zrecast.Failure = .{};
     // The dangerous case is not random bytes — the magic check catches those.

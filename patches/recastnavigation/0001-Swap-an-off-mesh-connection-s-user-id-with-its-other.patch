@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Swap an off-mesh connection's user id with its other fields
+
+dtNavMeshDataSwapEndian swaps an off-mesh connection's positions, radius and
+polygon and leaves its userId, a 32-bit field, in the order it was. An image
+converted for a machine of the other byte order loads there, and every
+connection's id reads back with its bytes reversed. Converting there and
+back hides it.
+
+Evidence: zrecast's src/integration_test.zig, "every field of an image is
+swapped, an off-mesh connection's user id with the rest", reads the id out of
+the swapped bytes; upstream leaves 0x11223344 as it was (measured,
+2026-12-22).
+---
+ Detour/Source/DetourNavMeshBuilder.cpp | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Detour/Source/DetourNavMeshBuilder.cpp b/Detour/Source/DetourNavMeshBuilder.cpp
+index e93a976..8ddb03c 100644
+--- a/Detour/Source/DetourNavMeshBuilder.cpp
++++ b/Detour/Source/DetourNavMeshBuilder.cpp
+@@ -796,6 +796,7 @@ bool dtNavMeshDataSwapEndian(unsigned char* data, const int /*dataSize*/)
+ 			dtSwapEndian(&con->pos[j]);
+ 		dtSwapEndian(&con->rad);
+ 		dtSwapEndian(&con->poly);
++		dtSwapEndian(&con->userId);
+ 	}
+ 	
+ 	return true;

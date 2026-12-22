@@ -8,9 +8,12 @@ boundary stands in front of, and how each claim the README makes is checked.
 Upstream is C++, and C++ does not cross a linking boundary intact, so the
 package is three layers and a new capability lands in each.
 
-1. **Upstream is recastnavigation, byte for byte.** It is a dependency pinned
-   by commit and content hash in `build.zig.zon`, and `build.zig` compiles its
-   sources as they are. Behaviour upstream lacks belongs in the next layer.
+1. **Upstream is recastnavigation at its pinned commit with
+   `patches/recastnavigation` applied.** The dependency is pinned by commit and
+   content hash in `build.zig.zon`, and `build.zig` compiles the tree the
+   patches give, or stops naming the patch and the hunk. A patch closes one
+   defect at its cause, where no outer layer can reach it
+   ([Patches](#patches)); behaviour upstream lacks belongs in the next layer.
 2. **`ffi/` is the C boundary.** One translation unit per concern
    (`zrecast_bake.cpp`, `zrecast_query.cpp`, …), each entry point `ZRC_API` and
    `zrc`-prefixed, declared in the one public header `ffi/zrecast.h` with
@@ -642,8 +645,9 @@ the same where the crowd is declared.
 ## The upstream
 
 Upstream is **recastnavigation**, a dependency fetched by commit and content
-hash, compiled verbatim with nothing applied on top. Behaviour this package needs
-that upstream lacks lives in `ffi/`, on our side of the boundary.
+hash, compiled with the defect fixes in `patches/recastnavigation` applied and
+nothing else. Behaviour this package needs that upstream lacks lives in `ffi/`,
+on our side of the boundary.
 
 | | |
 |---|---|
@@ -673,6 +677,21 @@ All five of the taken directories are compiled. Which translation units do so
 is decided explicitly in `build.zig` (`recast_sources`, `detour_sources`,
 `detour_tile_cache_sources`, `detour_crowd_sources`, `debug_utils_sources`),
 never by a directory glob.
+
+### Patches
+
+`patches/recastnavigation` is a `git format-patch` series against the pinned
+commit, applied in the order of its numbers by
+[retrofit](https://github.com/pedronaugusto/retrofit) to a copy of upstream's
+headers and sources. Each patch closes one defect at its cause, says in its
+message what upstream does and how that was measured, and has a test in
+`src/integration_test.zig` that fails without it. A defect the boundary can
+refuse outright, or stand in front of without copying upstream's logic, is not
+patched; it is in [Known upstream behaviour](#known-upstream-behaviour).
+
+| Patch | Defect it closes |
+|---|---|
+| `0001` | `dtNavMeshDataSwapEndian` left an off-mesh connection's `userId` in the byte order it was in (`DetourNavMeshBuilder.cpp:794-798`), so a converted image loaded on the other machine with every id reversed, and converting there and back hid it. |
 
 ### Compile-time configuration
 
@@ -704,13 +723,14 @@ interchange format.
 ### Known upstream behaviour
 
 Recorded so the next upgrade can check whether any of it has been fixed, and
-so the workarounds are not mistaken for arbitrary defensiveness. Nothing in
-this section is patched: each is handled at the boundary, in `ffi/`, or is
-documented rather than defended where there is no boundary to defend at.
+so the workarounds are not mistaken for arbitrary defensiveness. Each is
+handled at the boundary, in `ffi/`, or is documented rather than defended where
+there is no boundary to defend at; what is fixed in upstream's own sources is
+under [Patches](#patches).
 
 | Upstream | What zrecast does |
 |---|---|
-| `qsort`, five comparators in `dtCreateNavMeshData`, `mergeRegionHoles` and the contour diagonal search: each returns 0 on a tie and `qsort` is not stable, so two C libraries may cook different, equally valid bytes from one input — BV items sorted per axis and serialised into the tile (`DetourNavMeshBuilder.cpp:145-155`, comparators `:40-72`), holes by leftmost vertex (`RecastContour.cpp:727`), diagonal candidates by squared distance (`:773`). | Documented, not defended: the sorts run inside upstream's build functions behind no seam, and rewriting them upstream is the local divergence this package does not carry; the determinism claim is scoped to match, below the table. |
+| `qsort`, five comparators in `dtCreateNavMeshData`, `mergeRegionHoles` and the contour diagonal search: each returns 0 on a tie and `qsort` is not stable, so two C libraries may cook different, equally valid bytes from one input — BV items sorted per axis and serialised into the tile (`DetourNavMeshBuilder.cpp:145-155`, comparators `:40-72`), holes by leftmost vertex (`RecastContour.cpp:727`), diagonal candidates by squared distance (`:773`). | Documented, not defended: the sorts run inside upstream's build functions behind no seam, and a different sort would be a different cook rather than a defect fixed; the determinism claim is scoped to match, below the table. |
 | `dtCrowd::removeAgent` clears only the agent's `active` flag (`DetourCrowd.cpp:572-578`) while `dtCrowd::update` walks the parallel `m_agentAnims` by raw slot (`DetourCrowd.cpp:1411-1447`), so an agent removed mid off-mesh crossing leaves a live animation that overwrites the position of whoever takes the slot next, a silently wrong result. | Worked around: `zrcCrowdRemoveAgent` retires the reference at once but, for an agent in `DT_CROWDAGENT_STATE_OFFMESH`, calls `resetMoveTarget` and keeps the slot until `zrcCrowdUpdate` calls upstream's `removeAgent` after the crossing ends, a busy slot `zrcCrowdAddAgent` documents. |
 | `dtProximityGrid`'s `hashPos2` multiplies each cell coordinate by a large prime in `int` (`DetourProximityGrid.cpp:43-46`), so a cell coordinate of magnitude above 29 is signed overflow, which a world wider than roughly a hundred metres reaches at `dtCrowd`'s cell size of `maxAgentRadius * 3`. | Documented, not defended: `dtCrowd::update` calls its private grid with positions the binding never sees, the standalone grid entry points do not bound it either, and `ZRC_PROXIMITY_GRID_SAFE_CELL` in `ffi/zrecast.h` names the limit. |
 | `dtProximityGrid::addItem` floors each bound into an `int` unchecked and loops between them (`DetourProximityGrid.cpp:104-112`): a non-finite bound is an undefined conversion, a box spanning billions of cells a loop that does not end, and a cell coordinate is stored in a `short`, so an item outside its range is filed and never found. | Refused at the boundary: `zrcProximityGridAddItem` and `zrcProximityGridQueryItems` check the box (`zrc::CheckProximityBox`) and return `ZRC_ERR_INVALID_ARGUMENT`. |
@@ -803,19 +823,22 @@ What a host acts on:
 
 1. Re-pin the `recastnavigation` dependency at the new tag and its commit
    (`?ref=v<version>#<commit>`; `bay add` writes the URL and hash).
-2. Update the table at the top of [The upstream](#the-upstream) and
+2. Rebase `patches/recastnavigation` on the new commit with `git am -3` and
+   write it back with `git format-patch --zero-commit --no-signature`. Drop a
+   patch upstream now carries.
+3. Update the table at the top of [The upstream](#the-upstream) and
    `zrcRecastVersion()` in `ffi/zrecast_core.cpp`.
-3. `bay test`. The `static_assert`s in `ffi/zrecast_abi.cpp` fail the build if
+4. `bay test`. The `static_assert`s in `ffi/zrecast_abi.cpp` fail the build if
    a mirrored constant, a serialised-image struct size, or the polygon
    reference type has changed; the ABI test fails if the Zig externs have
    drifted; the coverage gate fails on a public name that has no verdict.
-4. If `DT_NAVMESH_VERSION` changed, say so here and expect every previously
+5. If `DT_NAVMESH_VERSION` changed, say so here and expect every previously
    serialised navmesh to be rejected with `ZRC_ERR_UNSUPPORTED_VERSION`.
-5. Re-read [Known upstream behaviour](#known-upstream-behaviour) and delete
+6. Re-read [Known upstream behaviour](#known-upstream-behaviour) and delete
    anything fixed upstream, along with its workaround. The allowances in
    `ci/numbers.zig` that cite the pinned commit are re-measured at the same
    time; each names the upstream file its value sits in.
-6. Add any new source files to `build.zig` deliberately: the explicit lists
+7. Add any new source files to `build.zig` deliberately: the explicit lists
    exist so a new release cannot silently change what gets compiled.
 
 ## Testing
