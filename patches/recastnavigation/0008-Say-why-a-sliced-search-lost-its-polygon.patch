@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Say why a sliced search lost its polygon
+
+dtNavMeshQuery::updateSlicedFindPath fails with a bare DT_FAILURE when a
+polygon it started from, is going to or has reached is gone.
+dtPathQueue::getRequestStatus answers that same value for a reference no slot
+holds, so a queued request that failed this way cannot be told from one that
+was never made.
+
+It now carries DT_INVALID_PARAM, which initSlicedFindPath already returns for
+the same polygons gone one step earlier.
+
+Evidence: zrecast's src/integration_test.zig, "a queued path whose polygons
+go is failed, not unknown", removes a tile during the search; upstream's
+status is that of an unknown request (measured, 2026-12-22).
+---
+ Detour/Source/DetourNavMeshQuery.cpp | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/Detour/Source/DetourNavMeshQuery.cpp b/Detour/Source/DetourNavMeshQuery.cpp
+index 98a8ec3..a059289 100644
+--- a/Detour/Source/DetourNavMeshQuery.cpp
++++ b/Detour/Source/DetourNavMeshQuery.cpp
+@@ -1301,8 +1301,8 @@ dtStatus dtNavMeshQuery::updateSlicedFindPath(const int maxIter, int* doneIters)
+ 	// Make sure the request is still valid.
+ 	if (!m_nav->isValidPolyRef(m_query.startRef) || !m_nav->isValidPolyRef(m_query.endRef))
+ 	{
+-		m_query.status = DT_FAILURE;
+-		return DT_FAILURE;
++		m_query.status = DT_FAILURE | DT_INVALID_PARAM;
++		return m_query.status;
+ 	}
+ 
+ 	dtRaycastHit rayHit;
+@@ -1337,7 +1337,7 @@ dtStatus dtNavMeshQuery::updateSlicedFindPath(const int maxIter, int* doneIters)
+ 		if (dtStatusFailed(m_nav->getTileAndPolyByRef(bestRef, &bestTile, &bestPoly)))
+ 		{
+ 			// The polygon has disappeared during the sliced query, fail.
+-			m_query.status = DT_FAILURE;
++			m_query.status = DT_FAILURE | DT_INVALID_PARAM;
+ 			if (doneIters)
+ 				*doneIters = iter;
+ 			return m_query.status;
+@@ -1361,7 +1361,7 @@ dtStatus dtNavMeshQuery::updateSlicedFindPath(const int maxIter, int* doneIters)
+ 			if (invalidParent || (grandpaRef && !m_nav->isValidPolyRef(grandpaRef)) )
+ 			{
+ 				// The polygon has disappeared during the sliced query, fail.
+-				m_query.status = DT_FAILURE;
++				m_query.status = DT_FAILURE | DT_INVALID_PARAM;
+ 				if (doneIters)
+ 					*doneIters = iter;
+ 				return m_query.status;

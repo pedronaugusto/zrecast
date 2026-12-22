@@ -414,6 +414,14 @@ not express, so a port has the reason and not only the diff.
   `error.InvalidArgument`, as `NavMesh.addTile` already refused such an image.
   A layer's position is held to the range of a navmesh tile's when it is
   built or added; one near the largest `i32` overflowed.
+- A queued path whose polygons go away during the search is `.failed`. It was
+  `.unknown`, as if it had never been requested.
+- `NavMeshQuery.slicedFindPathFinalizePartial` with an empty corridor is
+  refused and the search goes on; it was refused and the search thrown away.
+- `TileCache.update` skips a tile removed while it waited to be rebuilt. It
+  returned `error.InvalidArgument` for a call with nothing wrong with it.
+- A compressed layer with an area id a polygon cannot carry is refused when it is built
+  or added, not by each later rebuild of its tile.
 
 ## [0.1.1] - 2026-09-04
 

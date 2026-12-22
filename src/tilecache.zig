@@ -470,8 +470,8 @@ pub const TileCacheLayerHeader = c.TileCacheLayerHeader;
 ///
 /// `heights`, `areas` and `cons` must each be exactly `header.width *
 /// header.height` bytes, checked here: the C side gets three bare pointers.
-/// No cell of `cons` may claim a connection off the grid.
-/// See docs/design.md, Known upstream behaviour: `walkContour`.
+/// No cell of `cons` may claim a connection off the grid, and each area is
+/// below `c.max_areas`.
 pub fn buildTileCacheLayer(
     compressor: *const Compressor,
     header: TileCacheLayerHeader,

@@ -726,7 +726,8 @@ ZrcResult zrcPathQueueRequestStatus(const ZrcPathQueue* queue,
       queue->impl->getRequestStatus(static_cast<dtPathQueueRef>(ref));
   // Checked ahead of dtStatusFailed: DT_FAILURE alone is upstream's "no such
   // reference" answer (DetourPathQueue.cpp:178), and dtStatusFailed would
-  // also match it, misreporting an unknown reference as a failed search.
+  // also match it. A failed search always carries a detail bit beside it,
+  // the last without one patched (docs/design.md, Patches, 0008).
   if (status == DT_FAILURE) {
     *out_state = ZRC_PATH_REQUEST_UNKNOWN;
   } else if (dtStatusSucceed(status)) {

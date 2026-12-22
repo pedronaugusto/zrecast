@@ -2542,7 +2542,8 @@ ZRC_API ZrcResult zrcSlicedFindPathFinalize(ZrcNavMeshQuery* query,
 /// `existing` is a corridor from an earlier search, walked from its end
 /// backwards until one of its polygons is found in the search's own tree; the
 /// result is that prefix joined to what the search reached. This is how a host
-/// re-plans a path it is already walking without discarding it.
+/// re-plans a path it is already walking without discarding it. It must hold a
+/// polygon at least: ZRC_ERR_INVALID_ARGUMENT for none, and the search goes on.
 ZRC_API ZrcResult zrcSlicedFindPathFinalizePartial(
     ZrcNavMeshQuery* query, const ZrcPolyRef* existing, int32_t existing_count,
     ZrcPolyRef* out_path, int32_t max_path, int32_t* out_count,
@@ -3416,7 +3417,8 @@ typedef struct ZrcTileCacheLayerHeader {
 /// `heights`, `areas` and `cons` are each `width * height` bytes, the three
 /// arrays zrcHeightfieldLayerHeights and its siblings report. No cell of
 /// `cons` may claim a connection off the grid, which upstream's contour walk
-/// would follow out of the layer; a layer Recast built never does.
+/// would follow out of the layer; a layer Recast built never does. Each area
+/// is below ZRC_MAX_AREAS.
 /// `*out_data` is the caller's to free with zrcFree.
 ZRC_API ZrcResult zrcTileCacheLayerBuild(
     const ZrcTileCacheCompressor* compressor,
@@ -4789,16 +4791,8 @@ ZRC_API ZrcResult zrcPathQueueRequest(ZrcPathQueue* queue,
                                       ZrcPathRequestRef* out_ref);
 
 /// Where a request has got to. An unknown reference is
-/// ZRC_PATH_REQUEST_UNKNOWN rather than an error.
-///
-/// One upstream failure cannot be told from an unknown reference and is
-/// reported as ZRC_PATH_REQUEST_UNKNOWN: a search whose start or end polygon
-/// is invalidated while it is queued sets a bare DT_FAILURE
-/// (DetourNavMeshQuery.cpp:1288, 1324), which is the same value
-/// dtPathQueue::getRequestStatus returns for a reference no slot holds
-/// (DetourPathQueue.cpp:178). A C++ host cannot separate them either. Every
-/// other failure carries a detail bit and is reported as
-/// ZRC_PATH_REQUEST_FAILED.
+/// ZRC_PATH_REQUEST_UNKNOWN rather than an error, and so is a finished one
+/// whose slot has been recycled, failed or not.
 ZRC_API ZrcResult zrcPathQueueRequestStatus(const ZrcPathQueue* queue,
                                             ZrcPathRequestRef ref,
                                             ZrcPathRequestState* out_state);

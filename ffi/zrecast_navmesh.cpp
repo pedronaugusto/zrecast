@@ -766,9 +766,10 @@ ZrcResult BuildTileData(const ZrcPolyMesh& mesh, int32_t tile_x, int32_t tile_z,
   unsigned char* data = nullptr;
   int data_size = 0;
   if (!dtCreateNavMeshData(&params, &data, &data_size)) {
-    // Upstream returns false both for a rejected parameter and for a failed
-    // allocation, without distinguishing them. Every parameter above has
-    // already been checked, which leaves allocation as the live possibility.
+    // Upstream returns false for a rejected parameter as for a failed
+    // allocation. It rejects four (DetourNavMeshBuilder.cpp:274-281): nvp, too
+    // many vertices, no vertices and no polygons, each refused above, the
+    // first three before params is filled and the last by CheckTileIndices.
     return ZRC_ERR_OUT_OF_MEMORY;
   }
   if (data == nullptr || data_size <= 0) return ZRC_ERR_OUT_OF_MEMORY;

@@ -3387,6 +3387,74 @@ test "a layer outside the navmesh's grid is not built into it" {
     }
 }
 
+test "a tile removed while it waits to be rebuilt is skipped" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    var codec = StoreCodec.compressor();
+    const cache = try zrecast.TileCache.init(openParams(8, 8, 4), &codec, null, .{ .process = WalkableFlags.process }, &failure);
+    defer cache.deinit();
+    const mesh = try zrecast.NavMesh.initTiled(.{ .origin = .{ 0, 0, 0 }, .extent_max = .{ 24, 1, 8 }, .tile_world_size = 8, .tile_count_x = 3, .tile_count_z = 1 }, 4, 256, &failure);
+    defer mesh.deinit();
+    var refs: [3]zrecast.CompressedTileRef = undefined;
+    for (&refs, 0..) |*ref, x| {
+        const bytes = try openLayer(@intCast(x), 0, 8, 8);
+        defer bytes.deinit();
+        ref.* = try cache.addTile(.init(bytes.bytes), &failure);
+    }
+
+    // The obstacle touches all three. One update queues them and builds one;
+    // whichever of the others goes, the rest are still built.
+    _ = try cache.addBoxObstacle(.{ 2, -1, 2 }, .{ 22, 2, 6 }, &failure);
+    try std.testing.expect(!try cache.update(mesh, &failure));
+    const built = mesh.polyCount();
+    try std.testing.expect(built > 0);
+    var removed: u32 = 0;
+    for (refs, 0..) |ref, x| {
+        if (removed == 0 and try mesh.tileRefAt(@intCast(x), 0, 0, &failure) == null) {
+            try cache.removeTile(ref, &failure);
+            removed += 1;
+        }
+    }
+    try std.testing.expectEqual(@as(u32, 1), removed);
+    while (!try cache.update(mesh, &failure)) {}
+    try std.testing.expect(mesh.polyCount() > built);
+}
+
+test "a layer's areas are ones a polygon can carry" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    var codec = StoreCodec.compressor();
+    const bytes = try openLayer(0, 0, 2, 2);
+    defer bytes.deinit();
+    const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(bytes.bytes), &failure);
+    defer layer.deinit();
+    const header = try layer.header(&failure);
+    var cons: [4]u8 = undefined;
+    try layer.cons(0, &cons, &failure);
+
+    // StoreCodec stores: heights, areas and connections follow the header.
+    const forged = try gpa.dupe(u8, bytes.bytes);
+    defer gpa.free(forged);
+    const at = forged.len - 8;
+    try std.testing.expectEqual(zrecast.area_walkable, forged[at]);
+    for ([_]u8{ 0, 63, 64, 255 }) |area| {
+        forged[at] = area;
+        const areas = [4]u8{ area, 0, 0, 0 };
+        const built = zrecast.buildTileCacheLayer(&codec, header, &@as([4]u8, @splat(0)), &areas, &cons, &failure);
+        const loaded = zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(forged), &failure);
+        if (area < c.max_areas) {
+            (try built).deinit();
+            (try loaded).deinit();
+        } else {
+            try std.testing.expectError(error.InvalidArgument, built);
+            try std.testing.expectError(error.BadFormat, loaded);
+        }
+    }
+}
+
 /// The parameters of a cache of `openLayer`s of one size.
 fn openParams(width: u8, height: u8, max_tiles: i32) zrecast.TileCacheParams {
     return .{
@@ -8511,11 +8579,43 @@ test "a debug view that outlived its agent does not stop the crowd" {
     try std.testing.expect(try crowd.velocitySampleCount(&failure) > 0);
 }
 
+test "a queued path whose polygons go is failed, not unknown" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    const world = try World.init();
+    defer world.deinit();
+    const queue = try zrecast.PathQueue.init(world.mesh, 64, 256, &failure);
+    defer queue.deinit();
+    const from = try world.query.findNearestPoly(fixture.start, search_extents, world.filter, &failure);
+    const to = try world.query.findNearestPoly(fixture.goal, search_extents, world.filter, &failure);
+    const request = (try queue.request(from.ref.?, to.ref.?, from.point, to.point, world.filter, &failure)).?;
+    try queue.update(1, &failure);
+    try std.testing.expectEqual(zrecast.PathRequestState.running, try queue.requestStatus(request, &failure));
+
+    // A slice driven by hand says the same of itself, and holds on to a
+    // search it is asked to end with no corridor to keep.
+    const q = world.query;
+    try q.slicedFindPathInit(from.ref.?, to.ref.?, from.point, to.point, world.filter, .{}, &failure);
+    _ = try q.slicedFindPathUpdate(1, &failure);
+    var path: [64]zrecast.PolyRef = undefined;
+    try std.testing.expectError(error.InvalidArgument, q.slicedFindPathFinalizePartial(&.{}, &path, &failure));
+    try std.testing.expect(q.slicedFindPathActive());
+
+    try world.mesh.removeTile(try onlyTile(world.mesh), &failure);
+    try std.testing.expectError(error.QueryFailed, q.slicedFindPathUpdate(1, &failure));
+    try queue.update(1, &failure);
+    try std.testing.expectEqual(zrecast.PathRequestState.failed, try queue.requestStatus(request, &failure));
+    // Its slot is given up two updates later, and only then is it unknown.
+    for (0..3) |_| try queue.update(1, &failure);
+    try std.testing.expectEqual(zrecast.PathRequestState.unknown, try queue.requestStatus(request, &failure));
+}
+
 test "a corridor put back on the mesh reads its gap as none" {
     var failure: zrecast.Failure = .{};
     zrecast.setAllocator(std.testing.allocator);
     defer zrecast.resetAllocator();
-    const corridor = try zrecast.PathCorridor.init(16, &failure);
+    const corridor = try zrecast.PathCorridor.init(256, &failure);
     defer corridor.deinit();
 
     const gone = try zrecast.PolyRef.fromRaw(5);

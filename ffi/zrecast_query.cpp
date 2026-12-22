@@ -610,6 +610,8 @@ ZrcResult zrcSlicedFindPathUpdate(ZrcNavMeshQuery* query, int32_t max_iters,
     // The start or end polygon stopped being valid mid-flight; upstream
     // fails right here rather than waiting for finalise to notice.
     query->slicing = false;
+    // The detail bit names the polygon, not an argument of this call.
+    if (dtStatusDetail(status, DT_INVALID_PARAM)) return ZRC_ERR_QUERY_FAILED;
     return zrc::ResultFromStatus(status);
   }
   return ZRC_OK;
@@ -662,7 +664,8 @@ ZrcResult zrcSlicedFindPathFinalizePartial(
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (!query->slicing) return ZRC_ERR_NO_SEARCH;
-  if (existing == nullptr || existing_count < 0) {
+  // None is refused here, not by upstream, which ends the search to say so.
+  if (existing == nullptr || existing_count < 1) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (out_path == nullptr || max_path < 1) return ZRC_ERR_INVALID_ARGUMENT;

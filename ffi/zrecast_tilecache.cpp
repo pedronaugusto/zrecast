@@ -137,6 +137,16 @@ bool ConnectionsStayOnGrid(int32_t width, int32_t height, const unsigned char* c
   return true;
 }
 
+/// Whether every area id of a `width` by `height` grid is one a navmesh
+/// polygon can carry. Only a mesh-process callback's result was ever checked,
+/// a build later.
+bool AreasFit(int32_t width, int32_t height, const unsigned char* areas) {
+  for (int32_t i = 0; i < width * height; ++i) {
+    if (areas[i] >= ZRC_MAX_AREAS) return false;
+  }
+  return true;
+}
+
 /// A native layer header in the boundary's shape.
 void HeaderFromNative(const dtTileCacheLayerHeader& h, ZrcTileCacheLayerHeader* out) {
   out->tile_x = h.tx;
@@ -164,6 +174,7 @@ ZrcResult ValidateDecompressedLayer(const dtTileCacheLayer& layer) {
   HeaderFromNative(*layer.header, &header);
   if (ValidateLayerHeader(header) != ZRC_OK) return ZRC_ERR_BAD_FORMAT;
   if (!ConnectionsStayOnGrid(header.width, header.height, layer.cons)) return ZRC_ERR_BAD_FORMAT;
+  if (!AreasFit(header.width, header.height, layer.areas)) return ZRC_ERR_BAD_FORMAT;
   return ZRC_OK;
 }
 
@@ -1016,7 +1027,8 @@ ZrcResult zrcTileCacheLayerBuild(const ZrcTileCacheCompressor* compressor,
   if (heights == nullptr || areas == nullptr || cons == nullptr) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
-  if (!ConnectionsStayOnGrid(header->width, header->height, cons)) {
+  if (!ConnectionsStayOnGrid(header->width, header->height, cons) ||
+      !AreasFit(header->width, header->height, areas)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
 

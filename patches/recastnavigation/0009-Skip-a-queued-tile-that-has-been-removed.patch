@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Skip a queued tile that has been removed
+
+dtTileCache::update queues the tiles an obstacle touches and builds one a
+call. A tile removed between the two is built by its stale reference, which
+buildNavMeshTile refuses, so update reports DT_INVALID_PARAM to a caller
+whose arguments are right. The queue moves on either way.
+
+A queued reference that no longer names a tile has nothing to build, and is
+skipped.
+
+Evidence: zrecast's src/integration_test.zig, "a tile removed while it waits
+to be rebuilt is skipped", removes a tile with an obstacle queued over it;
+upstream reports an invalid parameter (measured, 2026-12-22).
+---
+ DetourTileCache/Source/DetourTileCache.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/DetourTileCache/Source/DetourTileCache.cpp b/DetourTileCache/Source/DetourTileCache.cpp
+index 01eb3a0..79cda02 100644
+--- a/DetourTileCache/Source/DetourTileCache.cpp
++++ b/DetourTileCache/Source/DetourTileCache.cpp
+@@ -609,7 +609,9 @@ dtStatus dtTileCache::update(const float /*dt*/, dtNavMesh* navmesh,
+ 	{
+ 		// Build mesh
+ 		const dtCompressedTileRef ref = m_update[0];
+-		status = buildNavMeshTile(ref, navmesh);
++		// A tile removed since it was queued has nothing left to build.
++		if (getTileByRef(ref))
++			status = buildNavMeshTile(ref, navmesh);
+ 		m_nupdate--;
+ 		if (m_nupdate > 0)
+ 			memmove(m_update, m_update+1, m_nupdate*sizeof(dtCompressedTileRef));
