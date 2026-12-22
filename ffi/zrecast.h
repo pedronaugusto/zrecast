@@ -1417,6 +1417,11 @@ typedef struct ZrcTileAuthoring {
   const ZrcOffMeshConnection* connections;
   /// [Limit: 0 <= connection_count <= 65536, and connections is non-NULL above
   /// zero]
+  ///
+  /// The tile must also be able to number what it stores: its own vertices and
+  /// two for each connection it owns come to at most 65536, and so do its
+  /// polygons and those connections. ZRC_ERR_INVALID_ARGUMENT past either, or
+  /// for a mesh of more than 32767 polygons; split the tile.
   int32_t connection_count;
 
   /// Opaque to zrecast, stored in the tile header and readable back with

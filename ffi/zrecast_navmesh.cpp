@@ -8,6 +8,8 @@
 
 #include "zrecast_internal.h"
 
+#include <float.h>
+
 #include "DetourCommon.h"
 
 namespace {
@@ -590,6 +592,54 @@ ZrcResult ValidateNavMeshImage(const void* data, size_t size,
                               layout, admission);
 }
 
+/// How many of `params`' off-mesh connections dtCreateNavMeshData will store:
+/// those whose start it classifies as inside the tile, by the same floats
+/// (classifyOffMeshPoint and the height bounds before it,
+/// DetourNavMeshBuilder.cpp:243-268, :305-355).
+int64_t StoredConnections(const dtNavMeshCreateParams& params) {
+  if (params.offMeshConCount <= 0) return 0;
+  float low = FLT_MAX;
+  float high = -FLT_MAX;
+  if (params.detailVerts != nullptr && params.detailVertsCount != 0) {
+    for (int i = 0; i < params.detailVertsCount; ++i) {
+      const float h = params.detailVerts[i * 3 + 1];
+      low = dtMin(low, h);
+      high = dtMax(high, h);
+    }
+  } else {
+    for (int i = 0; i < params.vertCount; ++i) {
+      const float h = params.bmin[1] + params.verts[i * 3 + 1] * params.ch;
+      low = dtMin(low, h);
+      high = dtMax(high, h);
+    }
+  }
+  low -= params.walkableClimb;
+  high += params.walkableClimb;
+
+  int64_t stored = 0;
+  for (int i = 0; i < params.offMeshConCount; ++i) {
+    const float* p = &params.offMeshConVerts[i * 6];
+    if (p[0] >= params.bmin[0] && p[0] < params.bmax[0] &&
+        p[2] >= params.bmin[2] && p[2] < params.bmax[2] && p[1] >= low &&
+        p[1] <= high) {
+      ++stored;
+    }
+  }
+  return stored;
+}
+
+ZrcResult CheckTileIndices(const dtNavMeshCreateParams& params) {
+  // dtCreateNavMeshData packs vertex indices into 16 bits and reserves 0xffff
+  // for a ground polygon's missing corner. A neighbour is stored as its index
+  // plus one, below the bit that marks an edge as external.
+  if (params.vertCount >= 0xffff) return ZRC_ERR_INVALID_ARGUMENT;
+  if (params.polyCount >= DT_EXT_LINK) return ZRC_ERR_INVALID_ARGUMENT;
+  const int64_t stored = StoredConnections(params);
+  if (params.vertCount + stored * 2 > 0x10000) return ZRC_ERR_INVALID_ARGUMENT;
+  if (params.polyCount + stored > 0x10000) return ZRC_ERR_INVALID_ARGUMENT;
+  return ZRC_OK;
+}
+
 ZrcResult BuildTileData(const ZrcPolyMesh& mesh, int32_t tile_x, int32_t tile_z,
                         int32_t tile_layer, const ZrcTileAuthoring* authoring,
                         unsigned char** out_data, int* out_size) {
@@ -613,13 +663,6 @@ ZrcResult BuildTileData(const ZrcPolyMesh& mesh, int32_t tile_x, int32_t tile_z,
   const rcPolyMeshDetail& detail = *mesh.detail;
 
   if (poly.npolys < 1 || poly.nverts < 3) return ZRC_ERR_EMPTY_RESULT;
-  // The same reference-bit ceiling zrcNavMeshValidate applies to a loaded
-  // image. Without it dtNavMesh::init would be reached with maxPolys past the
-  // salt-bit boundary, which is the one init() failure that is not an
-  // allocation failure — reachable only through this entry point.
-  if (poly.npolys > kMaxPolyCount) return ZRC_ERR_INVALID_ARGUMENT;
-  // dtCreateNavMeshData packs vertex indices into 16 bits and reserves 0xffff.
-  if (poly.nverts >= 0xffff) return ZRC_ERR_INVALID_ARGUMENT;
   if (poly.nvp > ZRC_VERTS_PER_POLYGON) return ZRC_ERR_INVALID_ARGUMENT;
 
   dtNavMeshCreateParams params;
@@ -716,6 +759,9 @@ ZrcResult BuildTileData(const ZrcPolyMesh& mesh, int32_t tile_x, int32_t tile_z,
   // NULL authoring, and a zeroed one, both build it.
   params.buildBvTree =
       authoring != nullptr ? authoring->skip_bv_tree == ZRC_FALSE : true;
+
+  const ZrcResult indices_ok = CheckTileIndices(params);
+  if (indices_ok != ZRC_OK) return indices_ok;
 
   unsigned char* data = nullptr;
   int data_size = 0;

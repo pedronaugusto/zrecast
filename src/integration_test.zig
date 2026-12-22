@@ -3392,6 +3392,107 @@ test "every object made with a tile cache allocator keeps its hooks, not the cal
     try std.testing.expectEqual(@as(usize, 0), scratch.live);
 }
 
+/// The one tile of a navmesh made by `initFromPolyMesh`.
+fn onlyTile(mesh: zrecast.NavMesh) !zrecast.TileRef {
+    var failure: zrecast.Failure = .{};
+    var refs: [1]zrecast.TileRef = undefined;
+    try std.testing.expectEqual(@as(usize, 1), try mesh.tileRefsAt(0, 0, &refs, &failure));
+    return refs[0];
+}
+
+/// A bake of walkable ripples, whose polygons need detail vertices of their own.
+fn bakeRipples() !zrecast.PolyMesh {
+    var failure: zrecast.Failure = .{};
+    const side = 33;
+    var verts: [side * side * 3]f32 = undefined;
+    var tris: [(side - 1) * (side - 1) * 6]i32 = undefined;
+    for (0..side * side) |i| {
+        const x: f32 = @as(f32, @floatFromInt(i % side)) * 0.5;
+        const z: f32 = @as(f32, @floatFromInt(i / side)) * 0.5;
+        verts[i * 3 ..][0..3].* = .{ x, 0.5 * (@sin(x) + @cos(z)), z };
+    }
+    for (0..(side - 1) * (side - 1)) |i| {
+        const at: i32 = @intCast(i % (side - 1) + (i / (side - 1)) * side);
+        tris[i * 6 ..][0..6].* = .{ at, at + side, at + 1, at + 1, at + side, at + side + 1 };
+    }
+    var config = zrecast.defaultConfig();
+    config.detail_sample_dist = 1;
+    config.detail_sample_max_error = 0.02;
+    return zrecast.PolyMesh.bake(config, .{ .verts = &verts, .tris = &tris }, null, null, &failure);
+}
+
+test "a tile numbers what it stores or is refused" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+
+    // The most connections the fixture's vertices leave room for, each
+    // starting where only it does.
+    const poly = try bakeFixture(null);
+    defer poly.deinit();
+    const vert_count: usize = @intCast((try poly.info(&failure)).vert_count);
+    const room = (65536 - vert_count) / 2;
+    const links = try gpa.alloc(zrecast.OffMeshConnection, room + 1);
+    defer gpa.free(links);
+    for (links, 0..) |*link, i| {
+        link.* = wallJump(true);
+        const along = @as(f32, @floatFromInt(i)) / 65536.0;
+        link.start[0] += along;
+        link.end[0] += along;
+        link.user_id = @intCast(i);
+    }
+    {
+        const mesh = try zrecast.NavMesh.initFromPolyMesh(poly, .{ .connections = links[0..room] }, &failure);
+        defer mesh.deinit();
+        const tile = try onlyTile(mesh);
+        const info = try mesh.tileInfo(tile, &failure);
+        try std.testing.expectEqual(@as(i32, @intCast(room)), info.off_mesh_con_count);
+        for (links[0..room], 0..) |link, i| {
+            const ref = try mesh.tilePolyRef(tile, @intCast(@as(usize, @intCast(info.ground_poly_count)) + i), &failure);
+            const stored = try mesh.offMeshConnection(ref, &failure);
+            try std.testing.expectEqual(link.user_id, stored.user_id);
+            try std.testing.expectEqual(link.start, stored.start);
+            try std.testing.expectEqual(link.end, stored.end);
+        }
+    }
+    try std.testing.expectError(error.InvalidArgument, zrecast.NavMesh.initFromPolyMesh(poly, .{ .connections = links }, &failure));
+    // One that starts outside the tile is another tile's, and takes no room.
+    links[room].start[0] = 1000;
+    (try zrecast.NavMesh.initFromPolyMesh(poly, .{ .connections = links }, &failure)).deinit();
+    links[room].start = .{ -8, 1000, -2 };
+    (try zrecast.NavMesh.initFromPolyMesh(poly, .{ .connections = links }, &failure)).deinit();
+
+    // As many copies of one mesh as fit, which share its vertices and have a
+    // polygon and detail vertices each.
+    const ripples = try bakeRipples();
+    defer ripples.deinit();
+    const each: usize = @intCast((try ripples.info(&failure)).poly_count);
+    const fits = 32767 / each;
+    const copies = try gpa.alloc(zrecast.PolyMesh, fits + 1);
+    defer gpa.free(copies);
+    @memset(copies, ripples);
+    {
+        const most = try zrecast.PolyMesh.initEmpty(&failure);
+        defer most.deinit();
+        try zrecast.polyMeshMerge(null, copies[0..fits], most, &failure);
+        const mesh = try zrecast.NavMesh.initFromPolyMesh(most, null, &failure);
+        defer mesh.deinit();
+        const tile = try onlyTile(mesh);
+        try std.testing.expect((try mesh.tileInfo(tile, &failure)).detail_vert_count > 65535);
+        var base: u32 = 0;
+        for (0..fits * each) |i| {
+            const stored = try mesh.polyInfo(try mesh.tilePolyRef(tile, @intCast(i), &failure), &failure);
+            try std.testing.expectEqual(base, stored.detail_vert_base);
+            base += stored.detail_vert_count;
+        }
+    }
+    const over = try zrecast.PolyMesh.initEmpty(&failure);
+    defer over.deinit();
+    try zrecast.polyMeshMerge(null, copies, over, &failure);
+    try std.testing.expectError(error.InvalidArgument, zrecast.NavMesh.initFromPolyMesh(over, null, &failure));
+}
+
 test "a position past 1e18 is refused by every call that takes one" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;

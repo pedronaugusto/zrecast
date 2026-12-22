@@ -429,6 +429,11 @@ void HostMeshProcess::process(dtNavMeshCreateParams* params, unsigned char* poly
     params->offMeshConUserID = con_user_id;
   }
   params->offMeshConCount = con_count;
+  last_result_ = zrc::CheckTileIndices(*params);
+  if (last_result_ != ZRC_OK) {
+    params->offMeshConCount = 0;
+    return;
+  }
   params->userId = build_params.user_id;
 }
 

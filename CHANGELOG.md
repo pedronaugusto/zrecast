@@ -390,6 +390,15 @@ not express, so a port has the reason and not only the diff.
   array for no regions and wrote past it. Drawing such a layer's regions is
   refused the same way, and `TileCacheLayer.regions` answers for a layer that
   has none.
+- A tile that could not number its own contents is `error.InvalidArgument`:
+  one whose vertices, two per off-mesh connection with them, are more than
+  sixteen bits number, or whose polygons are more than fifteen do. Forty
+  thousand connections built, validated and loaded, and a third of them led
+  somewhere else. The same limit holds for the
+  connections a tile cache's `MeshProcess` adds.
+- A tile with more detail vertices than sixteen bits number keeps them apart. Upstream
+  counted them in sixteen bits, and later polygons took the heights of
+  earlier ones.
 
 ## [0.1.1] - 2026-09-04
 

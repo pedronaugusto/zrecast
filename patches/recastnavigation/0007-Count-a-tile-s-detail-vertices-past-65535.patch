@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Count a tile's detail vertices past 65535
+
+dtPolyDetail::vertBase is 32 bits wide, and dtCreateNavMeshData counts it in
+an unsigned short. In a tile with more than 65535 detail vertices of its own
+the count wraps: later polygons are given, and overwrite, the vertices of
+earlier ones, and every height read from either is wrong.
+
+Evidence: zrecast's src/integration_test.zig, "a tile numbers what it stores
+or is refused", reads back every polygon's base in such a tile; upstream's
+restart at zero (measured, 2026-12-22).
+---
+ Detour/Source/DetourNavMeshBuilder.cpp | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/Detour/Source/DetourNavMeshBuilder.cpp b/Detour/Source/DetourNavMeshBuilder.cpp
+index 8ddb03c..54c2e71 100644
+--- a/Detour/Source/DetourNavMeshBuilder.cpp
++++ b/Detour/Source/DetourNavMeshBuilder.cpp
+@@ -572,14 +572,14 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
+ 	// We compress the mesh data by skipping them and using the navmesh coordinates.
+ 	if (params->detailMeshes)
+ 	{
+-		unsigned short vbase = 0;
++		unsigned int vbase = 0;
+ 		for (int i = 0; i < params->polyCount; ++i)
+ 		{
+ 			dtPolyDetail& dtl = navDMeshes[i];
+ 			const int vb = (int)params->detailMeshes[i*4+0];
+ 			const int ndv = (int)params->detailMeshes[i*4+1];
+ 			const int nv = navPolys[i].vertCount;
+-			dtl.vertBase = (unsigned int)vbase;
++			dtl.vertBase = vbase;
+ 			dtl.vertCount = (unsigned char)(ndv-nv);
+ 			dtl.triBase = (unsigned int)params->detailMeshes[i*4+2];
+ 			dtl.triCount = (unsigned char)params->detailMeshes[i*4+3];
+@@ -587,7 +587,7 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
+ 			if (ndv-nv)
+ 			{
+ 				memcpy(&navDVerts[vbase*3], &params->detailVerts[(vb+nv)*3], sizeof(float)*3*(ndv-nv));
+-				vbase += (unsigned short)(ndv-nv);
++				vbase += (unsigned int)(ndv-nv);
+ 			}
+ 		}
+ 		// Store triangles.

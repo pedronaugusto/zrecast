@@ -221,6 +221,11 @@ ZrcResult BuildTileData(const ZrcPolyMesh& mesh, int32_t tile_x, int32_t tile_z,
                         int32_t tile_layer, const ZrcTileAuthoring* authoring,
                         unsigned char** out_data, int* out_size);
 
+/// ZRC_ERR_INVALID_ARGUMENT when the tile `params` describes would store more
+/// vertices or polygons than Detour's 16-bit indices can name.
+/// See docs/design.md, Known upstream behaviour: dtCreateNavMeshData narrows.
+ZrcResult CheckTileIndices(const dtNavMeshCreateParams& params);
+
 //===----------------------------------------------------------------------===//
 // Detour status mapping
 //===----------------------------------------------------------------------===//
