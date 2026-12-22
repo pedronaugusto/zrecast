@@ -1,0 +1,343 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Give a contour the room its walk needs
+
+dtBuildTileCacheContours had room for a contour twice as long as the way round
+the layer, and refused the whole layer when a region's was longer. A region
+that winds is: twenty teeth that step aside at each of twelve rows have 960
+corners, and their layer had room for 292.
+
+Each region's walk is now counted before there is room for it, and the room is
+that of the longest, which for a plain layer is less than it was. A walk that
+does not come back to its start, which only a connection that goes one way can
+cause, has no end to count to and is no contour.
+
+What limits a contour now is its numbers: 65535 vertices walked, 32767 kept,
+since triangulate marks the sixteenth bit, and 65535 vertices and edges for
+the polygons of a layer, which wrapped before. Each is DT_BUFFER_TOO_SMALL.
+
+Evidence: zrecast's src/integration_test.zig, "an outline has the room it
+needs" and "a layer that numbers past sixteen bits is refused" (measured,
+2026-12-22).
+---
+ .../Source/DetourTileCacheBuilder.cpp         | 122 +++++++++++-------
+ 1 file changed, 77 insertions(+), 45 deletions(-)
+
+diff --git a/DetourTileCache/Source/DetourTileCacheBuilder.cpp b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+index c624a0c..856452f 100644
+--- a/DetourTileCache/Source/DetourTileCacheBuilder.cpp
++++ b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+@@ -131,7 +131,11 @@ struct dtTempContour
+ 		poly(pbuf), npoly(0), cpoly(npbuf) 
+ 	{
+ 	}
++	// Vertex i, of which only the last two are kept while there is no room.
++	inline unsigned char* vert(const int i) { return verts ? &verts[i*4] : &tail[(i&1)*4]; }
++	
+ 	unsigned char* verts;
++	unsigned char tail[8];
+ 	int nverts;
+ 	int cverts;
+ 	unsigned short* poly;
+@@ -413,13 +417,13 @@ dtStatus dtBuildTileCacheRegions(dtTileCacheAlloc* alloc,
+ 
+ 
+ 
+-static bool appendVertex(dtTempContour& cont, const int x, const int y, const int z, const int r)
++static void appendVertex(dtTempContour& cont, const int x, const int y, const int z, const int r)
+ {
+ 	// Try to merge with existing segments.
+ 	if (cont.nverts > 1)
+ 	{
+-		unsigned char* pa = &cont.verts[(cont.nverts-2)*4];
+-		unsigned char* pb = &cont.verts[(cont.nverts-1)*4];
++		unsigned char* pa = cont.vert(cont.nverts-2);
++		unsigned char* pb = cont.vert(cont.nverts-1);
+ 		if ((int)pb[3] == r)
+ 		{
+ 			if (pa[0] == pb[0] && (int)pb[0] == x)
+@@ -427,30 +431,26 @@ static bool appendVertex(dtTempContour& cont, const int x, const int y, const in
+ 				// The verts are aligned aling x-axis, update z.
+ 				pb[1] = (unsigned char)y;
+ 				pb[2] = (unsigned char)z;
+-				return true;
++				return;
+ 			}
+ 			else if (pa[2] == pb[2] && (int)pb[2] == z)
+ 			{
+ 				// The verts are aligned aling z-axis, update x.
+ 				pb[0] = (unsigned char)x;
+ 				pb[1] = (unsigned char)y;
+-				return true;
++				return;
+ 			}
+ 		}
+ 	}
+ 	
+ 	// Add new point.
+-	if (cont.nverts+1 > cont.cverts)
+-		return false;
+-	
+-	unsigned char* v = &cont.verts[cont.nverts*4];
++	dtAssert(!cont.verts || cont.nverts < cont.cverts);
++	unsigned char* v = cont.vert(cont.nverts);
+ 	v[0] = (unsigned char)x;
+ 	v[1] = (unsigned char)y;
+ 	v[2] = (unsigned char)z;
+ 	v[3] = (unsigned char)r;
+ 	cont.nverts++;
+-	
+-	return true;
+ }
+ 
+ 
+@@ -479,7 +479,10 @@ static unsigned char getNeighbourReg(dtTileCacheLayer& layer,
+ 	return layer.regs[ib];
+ }
+ 
+-static bool walkContour(dtTileCacheLayer& layer, int x, int y, dtTempContour& cont)
++// Walks round the region at x,y, or only counts the vertices when cont has no
++// room. A walk that does not come back to its start, which takes a connection
++// that goes one way, is no contour and has no vertex.
++static void walkContour(dtTileCacheLayer& layer, int x, int y, dtTempContour& cont)
+ {
+ 	const int w = (int)layer.header->width;
+ 	const int h = (int)layer.header->height;
+@@ -501,7 +504,7 @@ static bool walkContour(dtTileCacheLayer& layer, int x, int y, dtTempContour& co
+ 		}
+ 	}
+ 	if (startDir == -1)
+-		return true;
++		return;
+ 	
+ 	int dir = startDir;
+ 	// Every cell is entered from up to four sides, and the walk closes one step
+@@ -530,8 +533,7 @@ static bool walkContour(dtTileCacheLayer& layer, int x, int y, dtTempContour& co
+ 			}
+ 			
+ 			// Try to merge with previous vertex.
+-			if (!appendVertex(cont, px, (int)layer.heights[x+y*w], pz,rn))
+-				return false;
++			appendVertex(cont, px, (int)layer.heights[x+y*w], pz,rn);
+ 			
+ 			ndir = (dir+1) & 0x3;  // Rotate CW
+ 		}
+@@ -552,14 +554,19 @@ static bool walkContour(dtTileCacheLayer& layer, int x, int y, dtTempContour& co
+ 		
+ 		iter++;
+ 	}
++	if (iter == maxIter)
++	{
++		cont.nverts = 0;
++		return;
++	}
++	if (!cont.verts)
++		return;
+ 	
+ 	// Remove last vertex if it is duplicate of the first one.
+ 	unsigned char* pa = &cont.verts[(cont.nverts-1)*4];
+ 	unsigned char* pb = &cont.verts[0];
+ 	if (pa[0] == pb[0] && pa[2] == pb[2])
+ 		cont.nverts--;
+-	
+-	return true;
+ }	
+ 
+ 
+@@ -586,13 +593,14 @@ static float distancePtSeg(const int x, const int z,
+ 	return dx*dx + dz*dz;
+ }
+ 
+-static void simplifyContour(dtTempContour& cont, const float maxError)
++// False when the contour keeps more vertices than cont.cpoly.
++static bool simplifyContour(dtTempContour& cont, const float maxError)
+ {
+ 	cont.npoly = 0;
+ 	
+ 	// A region whose connections do not lead around it has no contour.
+ 	if (cont.nverts == 0)
+-		return;
++		return true;
+ 	
+ 	for (int i = 0; i < cont.nverts; ++i)
+ 	{
+@@ -601,7 +609,11 @@ static void simplifyContour(dtTempContour& cont, const float maxError)
+ 		unsigned char ra = cont.verts[j*4+3];
+ 		unsigned char rb = cont.verts[i*4+3];
+ 		if (ra != rb)
++		{
++			if (cont.npoly >= cont.cpoly)
++				return false;
+ 			cont.poly[cont.npoly++] = (unsigned short)i;
++		}
+ 	}
+ 	if (cont.npoly < 2)
+ 	{
+@@ -688,6 +700,8 @@ static void simplifyContour(dtTempContour& cont, const float maxError)
+ 		// add new point, else continue to next segment.
+ 		if (maxi != -1 && maxd > (maxError*maxError))
+ 		{
++			if (cont.npoly >= cont.cpoly)
++				return false;
+ 			cont.npoly++;
+ 			for (int j = cont.npoly-1; j > i; --j)
+ 				cont.poly[j] = cont.poly[j-1];
+@@ -717,6 +731,7 @@ static void simplifyContour(dtTempContour& cont, const float maxError)
+ 		dst[3] = src[3];
+ 		cont.nverts++;
+ 	}
++	return true;
+ }
+ 
+ static unsigned char getCornerHeight(dtTileCacheLayer& layer,
+@@ -789,18 +804,43 @@ dtStatus dtBuildTileCacheContours(dtTileCacheAlloc* alloc,
+ 		return DT_FAILURE | DT_OUT_OF_MEMORY;
+ 	memset(lcset.conts, 0, sizeof(dtTileCacheContour)*lcset.nconts);
+ 	
+-	// Allocate temp buffer for contour tracing.
+-	const int maxTempVerts = (w+h)*2 * 2; // Twice around the layer.
++	// Find where each region's contour starts, and the most vertices one has. The
++	// first cell of a region in this order always lies on its outline; one with
++	// no contour starts at no cell.
++	int start[256];
++	for (int i = 0; i < 256; ++i)
++		start[i] = -1;
++	int maxTempVerts = 0;
++	for (int i = 0; i < w*h; ++i)
++	{
++		const unsigned char ri = layer.regs[i];
++		if (ri == 0xff || start[ri] != -1)
++			continue;
++		lcset.conts[ri].reg = ri;
++		lcset.conts[ri].area = layer.areas[i];
++		dtTempContour count(0, 0, 0, 0);
++		walkContour(layer, i%w, i/w, count);
++		start[ri] = count.nverts > 0 ? i : w*h;
++		maxTempVerts = dtMax(maxTempVerts, count.nverts);
++	}
+ 	
++	// A vertex is numbered in 16 bits, and one that is kept in 15, since
++	// triangulate marks the last.
++	if (maxTempVerts > 0xffff)
++		return DT_FAILURE | DT_BUFFER_TOO_SMALL;
++	const int maxTempPoly = dtClamp(maxTempVerts, 2, 0x7fff);
++	maxTempVerts = dtMax(maxTempVerts, 1);
++	
++	// Allocate temp buffer for contour tracing.
+ 	dtFixedArray<unsigned char> tempVerts(alloc, maxTempVerts*4);
+ 	if (!tempVerts)
+ 		return DT_FAILURE | DT_OUT_OF_MEMORY;
+ 	
+-	dtFixedArray<unsigned short> tempPoly(alloc, maxTempVerts);
++	dtFixedArray<unsigned short> tempPoly(alloc, maxTempPoly);
+ 	if (!tempPoly)
+ 		return DT_FAILURE | DT_OUT_OF_MEMORY;
+ 
+-	dtTempContour temp(tempVerts, maxTempVerts, tempPoly, maxTempVerts);
++	dtTempContour temp(tempVerts, maxTempVerts, tempPoly, maxTempPoly);
+ 	
+ 	// Find contours.
+ 	for (int y = 0; y < h; ++y)
+@@ -809,25 +849,14 @@ dtStatus dtBuildTileCacheContours(dtTileCacheAlloc* alloc,
+ 		{
+ 			const int idx = x+y*w;
+ 			const unsigned char ri = layer.regs[idx];
+-			if (ri == 0xff)
++			if (ri == 0xff || start[ri] != idx)
+ 				continue;
+ 			
+ 			dtTileCacheContour& cont = lcset.conts[ri];
+ 			
+-			if (cont.nverts > 0)
+-				continue;
+-			
+-			cont.reg = ri;
+-			cont.area = layer.areas[idx];
+-			
+-			if (!walkContour(layer, x, y, temp))
+-			{
+-				// Too complex contour.
+-				// Note: If you hit here ofte, try increasing 'maxTempVerts'.
++			walkContour(layer, x, y, temp);
++			if (!simplifyContour(temp, maxError))
+ 				return DT_FAILURE | DT_BUFFER_TOO_SMALL;
+-			}
+-			
+-			simplifyContour(temp, maxError);
+ 			
+ 			// Store contour.
+ 			cont.nverts = temp.nverts;
+@@ -912,7 +941,7 @@ struct rcEdge
+ 	unsigned short poly[2];
+ };
+ 
+-static bool buildMeshAdjacency(dtTileCacheAlloc* alloc,
++static dtStatus buildMeshAdjacency(dtTileCacheAlloc* alloc,
+ 							   unsigned short* polys, const int npolys,
+ 							   const unsigned short* verts, const int nverts,
+ 							   const dtTileCacheContourSet& lcset)
+@@ -923,13 +952,13 @@ static bool buildMeshAdjacency(dtTileCacheAlloc* alloc,
+ 	const int maxEdgeCount = npolys*MAX_VERTS_PER_POLY;
+ 	dtFixedArray<unsigned short> firstEdge(alloc, nverts + maxEdgeCount);
+ 	if (!firstEdge)
+-		return false;
++		return DT_FAILURE | DT_OUT_OF_MEMORY;
+ 	unsigned short* nextEdge = firstEdge + nverts;
+ 	int edgeCount = 0;
+ 	
+ 	dtFixedArray<rcEdge> edges(alloc, maxEdgeCount);
+ 	if (!edges)
+-		return false;
++		return DT_FAILURE | DT_OUT_OF_MEMORY;
+ 	
+ 	for (int i = 0; i < nverts; i++)
+ 		firstEdge[i] = DT_TILECACHE_NULL_IDX;
+@@ -944,6 +973,8 @@ static bool buildMeshAdjacency(dtTileCacheAlloc* alloc,
+ 			unsigned short v1 = (j+1 >= MAX_VERTS_PER_POLY || t[j+1] == DT_TILECACHE_NULL_IDX) ? t[0] : t[j+1];
+ 			if (v0 < v1)
+ 			{
++				if (edgeCount >= DT_TILECACHE_NULL_IDX)
++					return DT_FAILURE | DT_BUFFER_TOO_SMALL;
+ 				rcEdge& edge = edges[edgeCount];
+ 				edge.vert[0] = v0;
+ 				edge.vert[1] = v1;
+@@ -984,6 +1015,8 @@ static bool buildMeshAdjacency(dtTileCacheAlloc* alloc,
+ 				if (!found)
+ 				{
+ 					// Matching edge not found, it is an open edge, add it.
++					if (edgeCount >= DT_TILECACHE_NULL_IDX)
++						return DT_FAILURE | DT_BUFFER_TOO_SMALL;
+ 					rcEdge& edge = edges[edgeCount];
+ 					edge.vert[0] = v1;
+ 					edge.vert[1] = v0;
+@@ -1099,7 +1132,7 @@ static bool buildMeshAdjacency(dtTileCacheAlloc* alloc,
+ 		
+ 	}
+ 	
+-	return true;
++	return DT_SUCCESS;
+ }
+ 
+ 
+@@ -1918,6 +1951,8 @@ dtStatus dtBuildTileCachePolyMesh(dtTileCacheAlloc* alloc,
+ 		// Add and merge vertices.
+ 		for (int j = 0; j < cont.nverts; ++j)
+ 		{
++			if (mesh.nverts >= DT_TILECACHE_NULL_IDX)
++				return DT_FAILURE | DT_BUFFER_TOO_SMALL;
+ 			const unsigned char* v = &cont.verts[j*4];
+ 			indices[j] = addVertex((unsigned short)v[0], (unsigned short)v[1], (unsigned short)v[2],
+ 								   mesh.verts, firstVert, nextVert, mesh.nverts);
+@@ -1981,10 +2016,7 @@ dtStatus dtBuildTileCachePolyMesh(dtTileCacheAlloc* alloc,
+ 	}
+ 	
+ 	// Calculate adjacency.
+-	if (!buildMeshAdjacency(alloc, mesh.polys, mesh.npolys, mesh.verts, mesh.nverts, lcset))
+-		return DT_FAILURE | DT_OUT_OF_MEMORY;
+-		
+-	return DT_SUCCESS;
++	return buildMeshAdjacency(alloc, mesh.polys, mesh.npolys, mesh.verts, mesh.nverts, lcset);
+ }
+ 
+ dtStatus dtMarkCylinderArea(dtTileCacheLayer& layer, const float* orig, const float cs, const float ch,

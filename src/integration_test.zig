@@ -3208,13 +3208,16 @@ fn cellLayer(width: u8, height: u8, noise: []u8, terrain: Terrain) !zrecast.Seri
     return zrecast.buildTileCacheLayer(&codec, openHeader(0, 0, width, height), heights, areas, cons, &failure);
 }
 
-/// Traces a layer into regions, contours and polygons, or is told why not.
+/// Traces a layer into regions, contours and polygons. The limits noise can
+/// reach have names of their own: 255 regions, and 48 edges round a corner to
+/// be removed.
 fn traceLayer(layer: zrecast.TileCacheLayer) !void {
     var failure: zrecast.Failure = .{};
-    try layer.buildRegions(1, &failure);
+    layer.buildRegions(1, &failure) catch |told| return if (told == error.BufferTooSmall) error.TooManyRegions else told;
     const contours = try zrecast.TileCacheContourSet.init(null, layer, 1, 1.3, &failure);
     defer contours.deinit();
-    const polys = try zrecast.TileCachePolyMesh.init(null, contours, &failure);
+    const polys = zrecast.TileCachePolyMesh.init(null, contours, &failure) catch |told|
+        return if (told == error.BufferTooSmall) error.TooManyEdges else told;
     polys.deinit();
 }
 
@@ -3240,10 +3243,9 @@ fn anyLayer(seeds: *LayerSeeds, case: *shakedown.Case) !void {
         params = openParams(@intCast(header.width), @intCast(header.height), 4);
         const side = @max(params.width, params.height);
         grid = .{ .origin = .{ 0, 0, 0 }, .extent_max = .{ @floatFromInt(side), 1, @floatFromInt(side) }, .tile_world_size = @floatFromInt(side), .tile_count_x = 1, .tile_count_z = 1 };
-        // The walk always closes, whatever the cells: only a count that does
-        // not fit may stop it.
+        // An outline always has its room, so only these two may stop it.
         traceLayer(layer) catch |told| switch (told) {
-            error.BufferTooSmall => {},
+            error.TooManyRegions, error.TooManyEdges => {},
             else => return told,
         };
         seeds.traced += 1;
@@ -3509,6 +3511,54 @@ fn zigzagLayer(width: u8, height: u8, shape: union(enum) { joined, band: u8 }) !
     }
     var codec = StoreCodec.compressor();
     return zrecast.buildTileCacheLayer(&codec, openHeader(0, 0, width, height), heights, areas, cons, &failure);
+}
+
+test "an outline has the room it needs" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    var codec = StoreCodec.compressor();
+    const bytes = try zigzagLayer(60, 13, .joined);
+    defer bytes.deinit();
+    const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(bytes.bytes), &failure);
+    defer layer.deinit();
+    try layer.buildRegions(1, &failure);
+    try std.testing.expectEqual(1, try layer.regionCount(&failure));
+    // The row across the top, and two cells of twenty strips in each of twelve.
+    try std.testing.expectEqual(60 + 20 * 12 * 2, try tracedArea(layer));
+    // More than twice around the layer, which is the room there was.
+    const contours = try zrecast.TileCacheContourSet.init(null, layer, 1, 0, &failure);
+    defer contours.deinit();
+    try std.testing.expect((try contours.at(0, &failure)).vert_count > 2 * 2 * (60 + 13));
+}
+
+test "a layer that numbers past sixteen bits is refused" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    var codec = StoreCodec.compressor();
+    const Case = struct { height: u8, joined: bool };
+    for ([_]Case{
+        // One outline: more corners than 65535, and more left than 32767.
+        .{ .height = 255, .joined = true },
+        .{ .height = 120, .joined = true },
+        // Many: 57120 corners and more edges than 65535, and more corners too.
+        .{ .height = 170, .joined = false },
+        .{ .height = 255, .joined = false },
+    }) |case| {
+        const bytes = try zigzagLayer(255, case.height, if (case.joined) .joined else .{ .band = 85 });
+        defer bytes.deinit();
+        const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(bytes.bytes), &failure);
+        defer layer.deinit();
+        try layer.buildRegions(1, &failure);
+        const contours = zrecast.TileCacheContourSet.init(null, layer, 1, 0, &failure);
+        if (case.joined) {
+            try std.testing.expectError(error.BufferTooSmall, contours);
+            continue;
+        }
+        defer (contours catch unreachable).deinit();
+        try std.testing.expectError(error.BufferTooSmall, zrecast.TileCachePolyMesh.init(null, try contours, &failure));
+    }
 }
 
 test "a long outline is made into polygons at once" {

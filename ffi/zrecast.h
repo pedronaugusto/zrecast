@@ -3532,6 +3532,10 @@ typedef struct ZrcTileCacheContourInfo {
 /// Traces and simplifies the outline of every region in `layer`. `max_error`
 /// is in cells. ZRC_ERR_NOT_FOUND unless the last
 /// zrcTileCacheLayerBuildRegions on `layer` succeeded.
+///
+/// ZRC_ERR_BUFFER_TOO_SMALL when one outline has more corners than 65535, or
+/// more than 32767 left once simplified. A region whose outline does not
+/// close, which takes a connection that goes one way, has a contour of none.
 ZRC_API ZrcResult zrcTileCacheContourSetCreate(
     const ZrcTileCacheAllocator* allocator, ZrcTileCacheLayer* layer,
     int32_t walkable_climb, float max_error, ZrcTileCacheContourSet** out);
@@ -3552,6 +3556,9 @@ ZRC_API ZrcResult zrcTileCacheContourVerts(
     int32_t count, uint8_t* out);
 
 /// The polygons a layer's contours become — what a tile cache hands Detour.
+///
+/// ZRC_ERR_BUFFER_TOO_SMALL when they have more than 65535 corners or edges,
+/// or when a corner to be removed has more than 48 edges round it.
 typedef struct ZrcTileCachePolyMesh ZrcTileCachePolyMesh;
 
 typedef struct ZrcTileCachePolyMeshInfo {

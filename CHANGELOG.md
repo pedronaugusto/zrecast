@@ -369,8 +369,11 @@ not express, so a port has the reason and not only the diff.
   width × height steps where one cell needs five, left no vertex and divided
   by their number, so sixty bytes a host loaded could stop the process. The
   same short limit cut open the contour of any layer narrower than five cells
-  and of any region that winds; every contour now closes, so a tile cache can
-  give such a tile more ground than it did.
+  and of any region that winds. An outline is now walked to its end and has
+  the room that takes, so a tile cache can give such a tile more ground than
+  it did. What still refuses a layer, with `error.BufferTooSmall`, is one that
+  runs out of numbers, at `TileCacheContourSet.init` and
+  `TileCachePolyMesh.init`.
 - `TileCache.init` survives running out of memory. The cache upstream had
   half made was destroyed through a null or uncleared tile array; it now
   reports `error.OutOfMemory` and gives everything back.

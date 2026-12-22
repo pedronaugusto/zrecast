@@ -692,7 +692,8 @@ pub const TileCacheContourSet = struct {
 
     /// Traces and simplifies the outline of every region in `layer`.
     /// `max_error` is in cells. `error.NotFound` unless the last
-    /// `buildRegions` on `layer` succeeded.
+    /// `buildRegions` on `layer` succeeded; `error.BufferTooSmall` when one
+    /// outline has more corners than 65535, or 32767 once simplified.
     pub fn init(
         allocator: ?*const Allocator,
         layer: TileCacheLayer,
@@ -752,6 +753,8 @@ pub const TileCachePolyMeshInfo = c.TileCachePolyMeshInfo;
 pub const TileCachePolyMesh = struct {
     handle: *c.TileCachePolyMesh,
 
+    /// `error.BufferTooSmall` when the polygons have more than 65535 corners or
+    /// edges, or a corner to be removed has more than 48 edges round it.
     pub fn init(allocator: ?*const Allocator, contours: TileCacheContourSet, failure: *err.Failure) err.Error!TileCachePolyMesh {
         var allocator_storage: c.TileCacheAllocator = undefined;
         var handle: *c.TileCachePolyMesh = undefined;
