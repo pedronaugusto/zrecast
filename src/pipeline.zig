@@ -15,6 +15,7 @@ const std = @import("std");
 const aegis = @import("aegis");
 const c = @import("c.zig");
 const err = @import("error.zig");
+const flat = @import("flat.zig");
 const memory = @import("memory.zig");
 const PolyMesh = @import("bake.zig").PolyMesh;
 const TriMesh = @import("bake.zig").TriMesh;
@@ -727,7 +728,7 @@ pub const ContourSet = struct {
         const idx = aegis.int.cast(i32, index) catch return err.refuse(failure, .contour_verts, error.InvalidArgument);
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .contour_verts, error.InvalidArgument);
         const count = aegis.int.cast(i32, out.len) catch return err.refuse(failure, .contour_verts, error.InvalidArgument);
-        const ptr: ?[*]i32 = if (out.len == 0) null else @ptrCast(out.ptr); // aegis: no-danger: each element of the slice is an array of the pointee type, so the slice is one contiguous run of them
+        const ptr: ?[*]i32 = if (out.len == 0) null else flat.partsMut(i32, out).ptr;
         try err.check(failure, .contour_verts, c.zrcContourVerts(self.handle, idx, first_i, count, ptr));
     }
 
@@ -736,7 +737,7 @@ pub const ContourSet = struct {
         const idx = aegis.int.cast(i32, index) catch return err.refuse(failure, .contour_raw_verts, error.InvalidArgument);
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .contour_raw_verts, error.InvalidArgument);
         const count = aegis.int.cast(i32, out.len) catch return err.refuse(failure, .contour_raw_verts, error.InvalidArgument);
-        const ptr: ?[*]i32 = if (out.len == 0) null else @ptrCast(out.ptr); // aegis: no-danger: each element of the slice is an array of the pointee type, so the slice is one contiguous run of them
+        const ptr: ?[*]i32 = if (out.len == 0) null else flat.partsMut(i32, out).ptr;
         try err.check(failure, .contour_raw_verts, c.zrcContourRawVerts(self.handle, idx, first_i, count, ptr));
     }
 };
@@ -809,15 +810,12 @@ pub fn polyMeshMerge(
 ) err.Error!void {
     if (meshes.len == 0) return err.refuse(failure, .poly_mesh_merge, error.InvalidArgument);
     const count = aegis.int.cast(i32, meshes.len) catch return err.refuse(failure, .poly_mesh_merge, error.InvalidArgument);
-    const bytes_len = (aegis.int.Checked(usize).init(meshes.len).mul(@sizeOf(*const c.PolyMesh)) catch
-        return err.refuse(failure, .poly_mesh_merge, error.InvalidArgument)).raw();
-    const handle_bytes = try memory.alloc(bytes_len, .temp, failure);
-    defer memory.free(handle_bytes);
-    const handles: [*]*const c.PolyMesh = @ptrCast(@alignCast(handle_bytes.ptr)); // aegis: no-danger: memory.alloc aligns every block to alloc_alignment, which a pointer's alignment divides
+    const handles = try memory.allocItems(*const c.PolyMesh, meshes.len, .temp, failure);
+    defer memory.free(std.mem.sliceAsBytes(handles));
     for (meshes, 0..) |mesh, i| handles[i] = mesh.handle;
 
     var context_storage: c.BuildContext = undefined;
-    try err.check(failure, .poly_mesh_merge, c.zrcPolyMeshMerge(toCContext(context, &context_storage), handles, count, out.handle));
+    try err.check(failure, .poly_mesh_merge, c.zrcPolyMeshMerge(toCContext(context, &context_storage), handles.ptr, count, out.handle));
 }
 
 //===----------------------------------------------------------------------===//

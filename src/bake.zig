@@ -8,6 +8,7 @@ const std = @import("std");
 const aegis = @import("aegis");
 const c = @import("c.zig");
 const err = @import("error.zig");
+const flat = @import("flat.zig");
 
 /// How the walkable surface is split into regions before contours are traced.
 pub const Partition = c.Partition;
@@ -307,7 +308,7 @@ pub const PolyMesh = struct {
     pub fn verts(self: PolyMesh, first: u32, out: [][3]u16, failure: *err.Failure) err.Error!void {
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .poly_mesh_verts, error.InvalidArgument);
         const count = aegis.int.cast(i32, out.len) catch return err.refuse(failure, .poly_mesh_verts, error.InvalidArgument);
-        const ptr: ?[*]u16 = if (out.len == 0) null else @ptrCast(out.ptr); // aegis: no-danger: each element of the slice is an array of the pointee type, so the slice is one contiguous run of them
+        const ptr: ?[*]u16 = if (out.len == 0) null else flat.partsMut(u16, out).ptr;
         try err.check(failure, .poly_mesh_verts, c.zrcPolyMeshVerts(self.handle, first_i, count, ptr));
     }
 
@@ -318,7 +319,7 @@ pub const PolyMesh = struct {
     /// each edge. `out.len` must be a whole number of polygons; the polygon
     /// array is `max_polys` long, not `poly_count`.
     pub fn polys(self: PolyMesh, first: u32, out: []u16, failure: *err.Failure) err.Error!void {
-        const stride = 2 * c.reported(usize, (try self.info()).verts_per_poly);
+        const stride = 2 * c.reported(usize, (try self.info(failure)).verts_per_poly);
         if (stride == 0 or out.len % stride != 0) return err.refuse(failure, .poly_mesh_polys, error.InvalidArgument);
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .poly_mesh_polys, error.InvalidArgument);
         const count = aegis.int.cast(i32, out.len / stride) catch
@@ -379,7 +380,7 @@ pub const PolyMesh = struct {
     pub fn detailMeshes(self: PolyMesh, first: u32, out: [][4]u32, failure: *err.Failure) err.Error!void {
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .poly_mesh_detail_meshes, error.InvalidArgument);
         const count = aegis.int.cast(i32, out.len) catch return err.refuse(failure, .poly_mesh_detail_meshes, error.InvalidArgument);
-        const ptr: ?[*]u32 = if (out.len == 0) null else @ptrCast(out.ptr); // aegis: no-danger: each element of the slice is an array of the pointee type, so the slice is one contiguous run of them
+        const ptr: ?[*]u32 = if (out.len == 0) null else flat.partsMut(u32, out).ptr;
         try err.check(failure, .poly_mesh_detail_meshes, c.zrcPolyMeshDetailMeshes(self.handle, first_i, count, ptr));
     }
 
@@ -387,7 +388,7 @@ pub const PolyMesh = struct {
     pub fn detailVerts(self: PolyMesh, first: u32, out: [][3]f32, failure: *err.Failure) err.Error!void {
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .poly_mesh_detail_verts, error.InvalidArgument);
         const count = aegis.int.cast(i32, out.len) catch return err.refuse(failure, .poly_mesh_detail_verts, error.InvalidArgument);
-        const ptr: ?[*]f32 = if (out.len == 0) null else @ptrCast(out.ptr); // aegis: no-danger: each element of the slice is an array of the pointee type, so the slice is one contiguous run of them
+        const ptr: ?[*]f32 = if (out.len == 0) null else flat.partsMut(f32, out).ptr;
         try err.check(failure, .poly_mesh_detail_verts, c.zrcPolyMeshDetailVerts(self.handle, first_i, count, ptr));
     }
 
@@ -396,7 +397,7 @@ pub const PolyMesh = struct {
     pub fn detailTris(self: PolyMesh, first: u32, out: [][4]u8, failure: *err.Failure) err.Error!void {
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .poly_mesh_detail_tris, error.InvalidArgument);
         const count = aegis.int.cast(i32, out.len) catch return err.refuse(failure, .poly_mesh_detail_tris, error.InvalidArgument);
-        const ptr: ?[*]u8 = if (out.len == 0) null else @ptrCast(out.ptr); // aegis: no-danger: each element of the slice is an array of the pointee type, so the slice is one contiguous run of them
+        const ptr: ?[*]u8 = if (out.len == 0) null else flat.partsMut(u8, out).ptr;
         try err.check(failure, .poly_mesh_detail_tris, c.zrcPolyMeshDetailTris(self.handle, first_i, count, ptr));
     }
 };

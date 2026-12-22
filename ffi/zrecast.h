@@ -19,25 +19,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Only the entry points below are exported. The library is compiled with
-// -fvisibility=hidden where the toolchain supports it, so a host that links its
-// own copy of Recast or Detour is not silently interposed by the one vendored
-// here — without that, a shared build exports every rc*/dt* symbol as well.
-#if defined(ZRECAST_SHARED)
-#if defined(_MSC_VER)
-#ifdef ZRECAST_BUILD
-#define ZRC_API __declspec(dllexport)
-#else
-#define ZRC_API __declspec(dllimport)
-#endif
-#elif defined(__GNUC__)
-#define ZRC_API __attribute__((visibility("default")))
-#else
+// Marks an entry point; the coverage check and the measurements read it.
 #define ZRC_API
-#endif
-#else
-#define ZRC_API
-#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -55,7 +38,7 @@ extern "C" {
 /// Compare against the ZRC_VERSION_* macros to detect a header/library skew.
 ZRC_API uint32_t zrcVersion(void);
 
-/// Version of the vendored recastnavigation tree, same packing.
+/// Version of the recastnavigation compiled in, same packing.
 ZRC_API uint32_t zrcRecastVersion(void);
 
 /// Format version of a serialised navmesh image (Detour's DT_NAVMESH_VERSION).
@@ -1586,7 +1569,7 @@ ZRC_API ZrcResult zrcNavMeshTileBounds(const ZrcNavMesh* navmesh, ZrcTileRef ref
 /// ZRC_ERR_INVALID_ARGUMENT for one: cook each tile with zrcTileDataBuild.
 ///
 /// The image is Detour's own tile format: independent of pointer width, but
-/// **native-endian**, and tied to the struct layouts of the vendored Detour.
+/// **native-endian**, and tied to the struct layouts of the pinned Detour.
 /// Treat it as a build artefact keyed to this library's version, not as an
 /// interchange format. zrcNavMeshDataVersion reports its format version.
 ///
@@ -5136,7 +5119,7 @@ ZRC_API ZrcResult zrcDebugDrawHeightfieldLayer(
 /// Every sheet, each in its own colour.
 ///
 /// RecastDebugDraw.h declares a third form, duDebugDrawHeightfieldLayersRegions,
-/// which the vendored tree never defines and which would have no region data
+/// which upstream never defines and which would have no region data
 /// to draw: rcHeightfieldLayer carries heights, areas and connections, and no
 /// region ids. There is no entry point for it here. See docs/design.md.
 ZRC_API ZrcResult zrcDebugDrawHeightfieldLayers(
@@ -5310,7 +5293,7 @@ ZRC_API ZrcResult zrcLogBuildTimes(const ZrcBuildContext* context,
 // can assert against it in a test.
 //
 // Its counterpart lives in ffi/zrecast_abi.cpp: static_asserts that fail the
-// BUILD if a re-vendored Recast or Detour changes a type this package casts to,
+// BUILD if a newer Recast or Detour changes a type this package casts to,
 // reads from a serialised image, or sizes a buffer against.
 //===----------------------------------------------------------------------===//
 

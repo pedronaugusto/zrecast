@@ -9,13 +9,14 @@
 //! Every draw call is a method on the renderer. None of them allocates, and
 //! none changes the container it is drawing.
 //!
-//! `FileIO` is the same shape for bytes: four hooks, and no file is opened or
+//! `FileIo` is the same shape for bytes: four hooks, and no file is opened or
 //! named here. `dumpPolyMeshToObj` and its siblings write through it;
 //! `readContourSet` and `readCompactHeightfield` read back what they wrote.
 
 const aegis = @import("aegis");
 const c = @import("c.zig");
 const err = @import("error.zig");
+const flat = @import("flat.zig");
 const Vec3 = @import("vec.zig").Vec3;
 const PolyMesh = @import("bake.zig").PolyMesh;
 const NavMesh = @import("navmesh.zig").NavMesh;
@@ -197,7 +198,7 @@ pub const DebugDraw = struct {
 
         const adapt = struct {
             fn self(user: ?*anyopaque) Ptr {
-                return @ptrCast(@alignCast(user.?)); // aegis: no-danger: user is the pointer this function installs in .user below, a Ptr
+                return @ptrCast(@alignCast(user.?)); // user is the pointer this function installs in .user below, a Ptr
             }
             fn depthMask(user: ?*anyopaque, state: c.Bool) callconv(.c) void {
                 self(user).depthMask(state != c.c_false);
@@ -256,7 +257,7 @@ pub const DebugDraw = struct {
         };
 
         return .{
-            .user = @constCast(@as(*const anyopaque, renderer)), // aegis: no-danger: the C side only hands user back to these adapters and never writes through it
+            .user = flat.context(renderer),
             .depth_mask = adapt.depthMask,
             .texture = adapt.texture,
             .begin = adapt.begin,
@@ -420,7 +421,7 @@ pub const DebugDraw = struct {
 
     /// A `width` by `height` grid of `size`-wide cells in the xz plane, its
     /// corner at `origin`.
-    pub fn gridXZ(
+    pub fn gridXz(
         self: DebugDraw,
         origin: Vec3,
         width: u32,
@@ -688,7 +689,7 @@ pub const DebugDraw = struct {
     /// Every sheet, each in its own colour.
     ///
     /// Upstream declares a third form, `duDebugDrawHeightfieldLayersRegions`,
-    /// that the vendored tree never defines and that would have nothing to
+    /// that upstream never defines and that would have nothing to
     /// draw: `rcHeightfieldLayer` carries no region ids. There is no method
     /// for it here.
     pub fn heightfieldLayers(self: DebugDraw, layers: HeightfieldLayerSet, failure: *err.Failure) err.Error!void {
@@ -963,7 +964,7 @@ pub const DisplayList = struct {
 ///
 /// `of` derives the table from a Zig type's `isWriting`, `isReading`, `write`
 /// and `read` methods, the same way `DebugDraw.of` does.
-pub const FileIO = struct {
+pub const FileIo = struct {
     user: ?*anyopaque = null,
     is_writing: ?*const fn (user: ?*anyopaque) callconv(.c) c.Bool = null,
     is_reading: ?*const fn (user: ?*anyopaque) callconv(.c) c.Bool = null,
@@ -978,7 +979,7 @@ pub const FileIO = struct {
         size: usize,
     ) callconv(.c) c.Bool = null,
 
-    pub fn toC(self: FileIO) c.FileIO {
+    pub fn toC(self: FileIo) c.FileIO {
         return .{
             .user = self.user,
             .is_writing = self.is_writing,
@@ -992,11 +993,11 @@ pub const FileIO = struct {
     /// declares `isWriting() bool`, `isReading() bool`, `write([]const u8)
     /// bool` and `read([]u8) bool`. The stream is borrowed and must outlive
     /// every dump made through it.
-    pub fn of(stream: anytype) FileIO {
+    pub fn of(stream: anytype) FileIo {
         const Ptr = @TypeOf(stream);
         const info = @typeInfo(Ptr);
         if (info != .pointer or info.pointer.size != .one) {
-            @compileError("FileIO.of takes a single-item pointer to the stream");
+            @compileError("FileIo.of takes a single-item pointer to the stream");
         }
         const T = info.pointer.child;
         inline for (.{ "isWriting", "isReading", "write", "read" }) |name| {
@@ -1007,7 +1008,7 @@ pub const FileIO = struct {
 
         const adapt = struct {
             fn self(user: ?*anyopaque) Ptr {
-                return @ptrCast(@alignCast(user.?)); // aegis: no-danger: user is the pointer this function installs in .user below, a Ptr
+                return @ptrCast(@alignCast(user.?)); // user is the pointer this function installs in .user below, a Ptr
             }
             fn isWriting(user: ?*anyopaque) callconv(.c) c.Bool {
                 return if (self(user).isWriting()) c.c_true else c.c_false;
@@ -1016,17 +1017,15 @@ pub const FileIO = struct {
                 return if (self(user).isReading()) c.c_true else c.c_false;
             }
             fn write(user: ?*anyopaque, ptr: *const anyopaque, size: usize) callconv(.c) c.Bool {
-                const bytes: [*]const u8 = @ptrCast(ptr); // aegis: no-danger: the hook's buffer is size bytes
-                return if (self(user).write(bytes[0..size])) c.c_true else c.c_false;
+                return if (self(user).write(flat.view(ptr, size))) c.c_true else c.c_false;
             }
             fn read(user: ?*anyopaque, ptr: *anyopaque, size: usize) callconv(.c) c.Bool {
-                const bytes: [*]u8 = @ptrCast(ptr); // aegis: no-danger: the hook's buffer is size bytes
-                return if (self(user).read(bytes[0..size])) c.c_true else c.c_false;
+                return if (self(user).read(flat.block(ptr, size))) c.c_true else c.c_false;
             }
         };
 
         return .{
-            .user = @constCast(@as(*const anyopaque, stream)), // aegis: no-danger: the C side only hands user back to these adapters and never writes through it
+            .user = flat.context(stream),
             .is_writing = adapt.isWriting,
             .is_reading = adapt.isReading,
             .write = adapt.write,
@@ -1037,20 +1036,20 @@ pub const FileIO = struct {
 
 /// Writes the polygon mesh as a Wavefront OBJ: one `v` line per vertex, one
 /// `f` line per triangle of each polygon's fan.
-pub fn dumpPolyMeshToObj(mesh: PolyMesh, io: FileIO, failure: *err.Failure) err.Error!void {
+pub fn dumpPolyMeshToObj(mesh: PolyMesh, io: FileIo, failure: *err.Failure) err.Error!void {
     const raw = io.toC();
     try err.check(failure, .dump_poly_mesh_to_obj, c.zrcDumpPolyMeshToObj(mesh.handle, &raw));
 }
 
 /// The same for the detail mesh. One that has not been built writes the two
 /// header lines and no geometry.
-pub fn dumpPolyMeshDetailToObj(mesh: PolyMesh, io: FileIO, failure: *err.Failure) err.Error!void {
+pub fn dumpPolyMeshDetailToObj(mesh: PolyMesh, io: FileIo, failure: *err.Failure) err.Error!void {
     const raw = io.toC();
     try err.check(failure, .dump_poly_mesh_detail_to_obj, c.zrcDumpPolyMeshDetailToObj(mesh.handle, &raw));
 }
 
 /// Writes a contour set in upstream's own binary form.
-pub fn dumpContourSet(contours: ContourSet, io: FileIO, failure: *err.Failure) err.Error!void {
+pub fn dumpContourSet(contours: ContourSet, io: FileIo, failure: *err.Failure) err.Error!void {
     const raw = io.toC();
     try err.check(failure, .dump_contour_set, c.zrcDumpContourSet(contours.handle, &raw));
 }
@@ -1061,7 +1060,7 @@ pub fn dumpContourSet(contours: ContourSet, io: FileIO, failure: *err.Failure) e
 /// endian- nor padding-portable, and carrying no length a reader could check
 /// a count against. Feed it only bytes `dumpContourSet` wrote, in this build,
 /// on this target.
-pub fn readContourSet(io: FileIO, failure: *err.Failure) err.Error!ContourSet {
+pub fn readContourSet(io: FileIo, failure: *err.Failure) err.Error!ContourSet {
     const raw = io.toC();
     var handle: *c.ContourSet = undefined;
     try err.check(failure, .read_contour_set, c.zrcReadContourSet(&raw, &handle));
@@ -1071,13 +1070,13 @@ pub fn readContourSet(io: FileIO, failure: *err.Failure) err.Error!ContourSet {
 /// Writes a compact heightfield in upstream's own binary form. Whichever of
 /// the cell, span, distance and area arrays exist are written; the rest are
 /// recorded as absent.
-pub fn dumpCompactHeightfield(field: CompactHeightfield, io: FileIO, failure: *err.Failure) err.Error!void {
+pub fn dumpCompactHeightfield(field: CompactHeightfield, io: FileIo, failure: *err.Failure) err.Error!void {
     const raw = io.toC();
     try err.check(failure, .dump_compact_heightfield, c.zrcDumpCompactHeightfield(field.handle, &raw));
 }
 
 /// Reads one back, under the same caution as `readContourSet`.
-pub fn readCompactHeightfield(io: FileIO, failure: *err.Failure) err.Error!CompactHeightfield {
+pub fn readCompactHeightfield(io: FileIo, failure: *err.Failure) err.Error!CompactHeightfield {
     const raw = io.toC();
     var handle: *c.CompactHeightfield = undefined;
     try err.check(failure, .read_compact_heightfield, c.zrcReadCompactHeightfield(&raw, &handle));

@@ -3,11 +3,11 @@
 //! the tree: BOUND and EXTENSION name symbols `ffi/*.h` declares, LANGUAGE a
 //! Zig facility from a closed list, ZIG a declaration in `src/`, INTERNAL the
 //! place upstream itself marks the name internal, and UNDEFINED a header line
-//! no vendored source defines. A GAP fails, and has to name the tranche of
+//! no upstream source defines. A GAP fails, and has to name the tranche of
 //! work that closes it.
 //!
 //! The record, `ci/coverage/unbound_*.txt`, is generated from the harvest of
-//! the vendored headers, `ci/coverage/bindings.tsv` and `tranche`, and checked
+//! upstream's headers, `ci/coverage/bindings.tsv` and `tranche`, and checked
 //! in so a diff of it is reviewable. Every order is byte order, so the record
 //! is the same file on every host. The modes (`bay coverage -- --list` and
 //! the rest) are listed in docs/design.md; `--classify` prints the INTERNAL
@@ -18,8 +18,6 @@ const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
 
-/// The vendored upstream tree.
-const recast = "libs/recastnavigation";
 /// The hand-maintained half of the record.
 const bindings_path = "ci/coverage/bindings.tsv";
 /// C entry points no Zig wrapper calls, each with its reason.
@@ -84,7 +82,7 @@ pub fn main(init: std.process.Init) !u8 {
     var stdout = Io.File.stdout().writer(io, &out_buffer);
     var stderr = Io.File.stderr().writer(io, &err_buffer);
     var r: Report = .{ .out = &stdout.interface, .err = &stderr.interface };
-    const code = try run(.{ .io = io, .dir = Io.Dir.cwd(), .a = a }, &r, args);
+    const code = try run(.{ .io = io, .dir = Io.Dir.cwd(), .a = a, .upstream = @import("upstream").path }, &r, args);
     try stdout.interface.flush();
     try stderr.interface.flush();
     return code;
@@ -146,6 +144,8 @@ const Tree = struct {
     io: Io,
     dir: Io.Dir,
     a: Allocator,
+    /// Upstream's tree, from `dir`.
+    upstream: []const u8 = "upstream",
 
     /// A file's contents, or null when there is no such file.
     fn read(t: Tree, path: []const u8) !?[]const u8 {
@@ -798,7 +798,7 @@ fn typeword(n: []const u8) bool {
 const Harvested = struct { decls: []const Decl, skipped: []const []const u8 };
 
 fn harvestArea(t: Tree, area: Area) !Harvested {
-    const dir = try t.a.print("{s}/{s}/Include", .{ recast, area.dir });
+    const dir = try t.a.print("{s}/{s}/Include", .{ t.upstream, area.dir });
     var decls: std.ArrayList(Decl) = .empty;
     var scanner: Scanner = .{ .a = t.a, .decls = &decls };
     for (try t.list(dir, .file, "", ".h", false)) |name| {
@@ -887,7 +887,7 @@ fn collapsed(t: Tree) ![]const []const u8 {
 //          Decoding" with it, and it holds until the closing `/// @}`
 //   decl   an @note on the comment immediately above one declaration
 //
-// Nothing else in the vendored headers claims to be internal. A name that is
+// Nothing else in upstream's headers claims to be internal. A name that is
 // awkward to bind is not internal, and stays a GAP until it is bound.
 //===========================================================================
 
@@ -936,7 +936,7 @@ fn markIn(a: Allocator, file: []const u8, text: []const u8, out: *std.ArrayList(
 fn classify(t: Tree, names: []const []const u8) ![]const Named {
     var marks: std.ArrayList([]const u8) = .empty;
     for (marked_dirs) |dir| {
-        const include = try t.a.print("{s}/{s}/Include", .{ recast, dir });
+        const include = try t.a.print("{s}/{s}/Include", .{ t.upstream, dir });
         for (try t.list(include, .file, "", ".h", true)) |name| {
             const path = try t.a.print("{s}/{s}", .{ include, name });
             try markIn(t.a, path, (try t.read(path)) orelse continue, &marks);
@@ -1141,7 +1141,7 @@ const Generated = struct { files: []const RecordFile, rows: []const Row };
 
 /// The bindings, keyed by symbol; null after printing to `messages` why a
 /// line is malformed. A binding for a name upstream no longer declares is
-/// the re-vendor failure this catches: it would otherwise sit unreferenced.
+/// the upgrade failure this catches: it would otherwise sit unreferenced.
 fn readBindings(t: Tree, names: []const []const u8, messages: *std.ArrayList(u8)) !?std.StringHashMap(Named) {
     var known: std.StringHashMap(void) = .init(t.a);
     for (names) |line| try known.put(field(line, 1), {});
@@ -1347,13 +1347,17 @@ fn gate(t: Tree, r: *Report, list: bool) !u8 {
     return 0;
 }
 
+/// Upstream's directories that hold no library: its CI, its documentation, its
+/// demo and its tests.
+const no_library = [_][]const u8{ ".github", "Docs", "RecastDemo", "Tests" };
+
 /// A directory of upstream that no area claims is a place a capability can
-/// hide where nothing here would look, so a re-vendor that adds one fails
+/// hide where nothing here would look, so a release that adds one fails
 /// until an area covers it.
 fn checkClaimed(t: Tree, r: *Report) !void {
     var unclaimed: std.ArrayList([]const u8) = .empty;
-    for (try t.list(recast, .directory, "", "", true)) |dir| {
-        const claimed = for (areas) |area| {
+    for (try t.list(t.upstream, .directory, "", "", true)) |dir| {
+        const claimed = oneOf(dir, "", &no_library) or for (areas) |area| {
             if (eql(area.dir, dir)) break true;
         } else false;
         if (!claimed) try unclaimed.append(t.a, dir);
@@ -1602,19 +1606,19 @@ fn bodyOf(a: Allocator, ffi: []const Named, ty: []const u8) ![]const []const u8 
 }
 
 /// UNDEFINED evidence: the header declares the name at that line, and no
-/// vendored source defines it. A re-vendor that supplies the definition
+/// upstream source defines it. A release that supplies the definition
 /// turns the name into a binding to write, and fails here until it is.
 fn checkUndefined(t: Tree, r: *Report, refs: []const Named) !void {
     var sources: std.ArrayList(Named) = .empty;
-    for (try t.list(recast, .directory, "", "", false)) |dir| {
-        try sources.appendSlice(t.a, try t.files(try t.a.print("{s}/{s}/Source", .{ recast, dir }), "", ".cpp"));
+    for (try t.list(t.upstream, .directory, "", "", false)) |dir| {
+        try sources.appendSlice(t.a, try t.files(try t.a.print("{s}/{s}/Source", .{ t.upstream, dir }), "", ".cpp"));
     }
     var problems: usize = 0;
     for (refs) |ref| {
         const after = if (mem.findLast(u8, ref.name, "::")) |at| ref.name[at + 2 ..] else ref.name;
         const bare = after[0 .. mem.findScalar(u8, after, '/') orelse after.len];
         const colon = mem.findScalar(u8, ref.ref, ':') orelse ref.ref.len;
-        const header = try t.a.print("{s}/DebugUtils/Include/{s}", .{ recast, ref.ref[0..colon] });
+        const header = try t.a.print("{s}/DebugUtils/Include/{s}", .{ t.upstream, ref.ref[0..colon] });
         const number = ref.ref[if (mem.findScalarLast(u8, ref.ref, ':')) |at| at + 1 else 0..];
         const text = (try t.read(header)) orelse {
             try r.err.print("  {s}: {s} does not exist\n", .{ ref.name, header });
@@ -1629,7 +1633,7 @@ fn checkUndefined(t: Tree, r: *Report, refs: []const Named) !void {
             if (callsIn(source.ref, bare)) break true;
         } else false;
         if (defined) {
-            try r.err.print("  {s}: a vendored source defines it after all; bind it\n", .{ref.name});
+            try r.err.print("  {s}: an upstream source defines it after all; bind it\n", .{ref.name});
             problems += 1;
         }
     }
@@ -2311,8 +2315,8 @@ test "a member, a Zig declaration and an undefined name each resolve against the
     try plant(tmp.dir, &.{
         .{ "ffi/zrecast.h", "typedef struct ZrcSpan\n{\n    unsigned int reg;\n} ZrcSpan;\nint area;\n" },
         .{ "src/vec.zig", "pub const scalar = struct {\n    pub fn abs(x: f32) f32 {\n        return x;\n    }\n};\npub fn dot() void {}\n" },
-        .{ "libs/recastnavigation/DebugUtils/Include/D.h", "// D.h\nvoid duDraw(int x);\nvoid duDefined(int x);\n" },
-        .{ "libs/recastnavigation/DebugUtils/Source/D.cpp", "void duDefined (int x) {}\n" },
+        .{ "upstream/DebugUtils/Include/D.h", "// D.h\nvoid duDraw(int x);\nvoid duDefined(int x);\n" },
+        .{ "upstream/DebugUtils/Source/D.cpp", "void duDefined (int x) {}\n" },
     });
     const t: Tree = .{ .io = testing.io, .dir = tmp.dir, .a = a };
     var c: Captured = .init(a);
@@ -2337,9 +2341,9 @@ test "a member, a Zig declaration and an undefined name each resolve against the
         \\  z3: src/vec.zig declares no sqrt inside scalar
         \\  z4: src/none.zig does not exist
         \\2 ZIG line(s) pointing at nothing
-        \\  func:-::duDraw/1: libs/recastnavigation/DebugUtils/Include/D.h:1 does not declare it
-        \\  func:-::duDefined/1: a vendored source defines it after all; bind it
-        \\  func:-::duGone/1: libs/recastnavigation/DebugUtils/Include/Gone.h does not exist
+        \\  func:-::duDraw/1: upstream/DebugUtils/Include/D.h:1 does not declare it
+        \\  func:-::duDefined/1: an upstream source defines it after all; bind it
+        \\  func:-::duGone/1: upstream/DebugUtils/Include/Gone.h does not exist
         \\3 UNDEFINED line(s) that do not hold
         \\
     , c.err.written());
@@ -2463,8 +2467,9 @@ test "an upstream directory no area claims fails" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     try plant(tmp.dir, &.{
-        .{ "libs/recastnavigation/Recast/Include/R.h", "" },
-        .{ "libs/recastnavigation/Extra/E.h", "" },
+        .{ "upstream/Recast/Include/R.h", "" },
+        .{ "upstream/Extra/E.h", "" },
+        .{ "upstream/Tests/T.cpp", "" },
     });
     var c: Captured = .init(a);
     var r = c.report();

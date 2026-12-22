@@ -17,6 +17,10 @@ const std = @import("std");
 const aegis = @import("aegis");
 const c = @import("c.zig");
 const err = @import("error.zig");
+const flat = @import("flat.zig");
+
+/// Whether this build stops on a detected bug.
+const safe = @import("builtin").optimize.runtimeSafety();
 
 /// The one alignment every block is made with. See the module comment.
 const alignment: std.mem.Alignment = .fromByteUnits(c.alloc_alignment);
@@ -59,20 +63,22 @@ fn allocate(user: ?*anyopaque, size: usize, hint: c.AllocHint) callconv(.c) ?*an
     // for temporaries would be a policy this package has no business setting.
     _ = hint;
 
-    const gpa = current(user orelse return null);
+    _ = user;
+    const gpa = current();
     const total = (aegis.int.Checked(usize).init(prefix_size).add(size) catch return null).raw();
 
     const base = gpa.rawAlloc(total, alignment, @returnAddress()) orelse return null;
 
     const payload = base + prefix_size;
-    const header: *Header = @ptrCast(@alignCast(payload - @sizeOf(Header))); // aegis: no-danger: the header sits right below the payload, in a prefix that keeps it aligned
+    const header: *Header = @ptrCast(@alignCast(payload - @sizeOf(Header))); // the header sits right below the payload, in a prefix that keeps it aligned
     header.* = .{ .tag = header_tag, .total_len = total };
-    return @ptrCast(payload); // aegis: no-danger: the payload, as the seam's untyped pointer
+    return @ptrCast(payload); // the payload, as the seam's untyped pointer
 }
 
 fn deallocate(user: ?*anyopaque, block: ?*anyopaque) callconv(.c) void {
-    const gpa = current(user orelse return);
-    const payload: [*]u8 = @ptrCast(block orelse return); // aegis: no-danger: a block is a byte pointer; its header is checked below before it is trusted
+    _ = user;
+    const gpa = current();
+    const payload: [*]u8 = @ptrCast(block orelse return); // a block is a byte pointer; its header is checked below before it is trusted
 
     // Only the pointer `allocate` returned can be freed. A pointer into the
     // middle of a block — a sub-slice of a serialised image, classically —
@@ -86,7 +92,7 @@ fn deallocate(user: ?*anyopaque, block: ?*anyopaque) callconv(.c) void {
 /// The header `allocate` wrote ahead of `payload`, or null when the tag says
 /// `payload` is not a pointer `allocate` returned.
 fn headerOf(payload: [*]u8) ?*const Header {
-    const header: *const Header = @ptrCast(@alignCast(payload - @sizeOf(Header))); // aegis: no-danger: the header sits right below the payload, in a prefix that keeps it aligned
+    const header: *const Header = @ptrCast(@alignCast(payload - @sizeOf(Header))); // the header sits right below the payload, in a prefix that keeps it aligned
     return if (header.tag == header_tag) header else null;
 }
 
@@ -95,22 +101,21 @@ fn headerOf(payload: [*]u8) ?*const Header {
 /// alone, so it leaks and the heap the rest of the process runs on stays
 /// intact. `tests/foreign_free.zig` holds both.
 fn foreign() void {
-    if (std.debug.runtime_safety) aegis.assert.never(foreign_free_message);
+    if (safe) aegis.assert.never(foreign_free_message);
 }
 
 /// What a safe build stops with on a foreign free.
 const foreign_free_message = "zrecast: a block was freed that the installed allocator did not issue (a sub-slice of one, or a block from another allocator)";
 
 /// The allocator upstream is currently pointed at, kept alive for as long as it
-/// is installed. `user` in the C struct points at this. Upstream's hook is
+/// is installed. Upstream's hook is
 /// process-wide and allocates on whichever thread bakes or loads, so the
 /// allocator sits behind a lock, held only to copy it out.
 var installed: aegis.Guarded(std.mem.Allocator) = .init(undefined);
 
-/// The allocator `user` points at, read under its lock.
-fn current(user: *anyopaque) std.mem.Allocator {
-    const owner: *aegis.Guarded(std.mem.Allocator) = @ptrCast(@alignCast(user)); // aegis: no-danger: user is &installed, which setAllocator hands the C side
-    var held = owner.acquire();
+/// The installed allocator, read under its lock.
+fn current() std.mem.Allocator {
+    var held = installed.acquire();
     defer held.deinit();
     return held.value().*;
 }
@@ -129,7 +134,7 @@ pub fn setAllocator(gpa: std.mem.Allocator) void {
     const bridge = c.Allocator{
         .allocate = allocate,
         .deallocate = deallocate,
-        .user = @ptrCast(&installed), // aegis: no-danger: the guarded allocator's address, which allocate and deallocate read back
+        .user = null, // the seam is process-wide, and so is `installed`
     };
     // The boundary refuses only a bridge missing a function, and this one
     // has both.
@@ -157,8 +162,16 @@ pub const AllocHint = c.AllocHint;
 /// `geom.randomPointInConvexPoly` say, and have it accounted the same way.
 pub fn alloc(size: usize, hint: AllocHint, failure: *err.Failure) err.Error![]u8 {
     const p = c.zrcAlloc(size, hint) orelse return err.refuse(failure, .alloc, error.OutOfMemory);
-    const bytes: [*]u8 = @ptrCast(p); // aegis: no-danger: zrcAlloc returns a block of size bytes
-    return bytes[0..size];
+    return flat.block(p, size);
+}
+
+/// `count` of `T` in a block from `alloc`, released with `free` as bytes.
+pub fn allocItems(comptime T: type, count: usize, hint: AllocHint, failure: *err.Failure) err.Error![]T {
+    comptime std.debug.assert(@alignOf(T) <= c.alloc_alignment);
+    const size = (aegis.int.Checked(usize).init(count).mul(@sizeOf(T)) catch return err.refuse(failure, .alloc, error.InvalidArgument)).raw();
+    const bytes = try alloc(size, hint, failure);
+    const items: [*]T = @ptrCast(@alignCast(bytes.ptr)); // every block is aligned to alloc_alignment, checked against T above
+    return items[0..count];
 }
 
 /// Releases a block from `alloc` back to whichever allocator is installed.
@@ -178,14 +191,14 @@ test "the bridge round-trips a range of sizes and keeps the promised alignment" 
 
     var size: usize = 1;
     while (size <= 4096) : (size *= 3) {
-        const block = allocate(@ptrCast(&installed), size, .perm) orelse {
+        const block = allocate(null, size, .perm) orelse {
             return error.TestUnexpectedResult;
         };
         try std.testing.expect(@intFromPtr(block) % c.alloc_alignment == 0);
         // Write the payload so a too-small allocation trips the test allocator.
         const bytes: [*]u8 = @ptrCast(block);
         @memset(bytes[0..size], 0xAB);
-        deallocate(@ptrCast(&installed), block);
+        deallocate(null, block);
     }
 }
 
@@ -194,11 +207,11 @@ test "the bridge tolerates a zero-size request and a null free" {
     setAllocator(gpa);
     defer resetAllocator();
 
-    const block = allocate(@ptrCast(&installed), 0, .temp) orelse {
+    const block = allocate(null, 0, .temp) orelse {
         return error.TestUnexpectedResult;
     };
-    deallocate(@ptrCast(&installed), block);
-    deallocate(@ptrCast(&installed), null);
+    deallocate(null, block);
+    deallocate(null, null);
 }
 
 test "installing an incomplete allocator is refused" {
@@ -270,7 +283,7 @@ test "the bridge refuses a pointer it did not hand out" {
     defer resetAllocator();
 
     const size = 64;
-    const block = allocate(@ptrCast(&installed), size, .perm) orelse {
+    const block = allocate(null, size, .perm) orelse {
         return error.TestUnexpectedResult;
     };
     const bytes: [*]u8 = @ptrCast(block);
@@ -283,13 +296,13 @@ test "the bridge refuses a pointer it did not hand out" {
     // untouched, which this holds.
     try std.testing.expect(headerOf(bytes + 8) == null);
     try std.testing.expect(headerOf(bytes) != null);
-    if (!std.debug.runtime_safety) {
-        deallocate(@ptrCast(&installed), bytes + 8);
+    if (!safe) {
+        deallocate(null, bytes + 8);
         try std.testing.expectEqual(@as(usize, 0), recorder.frees);
     }
 
     // The pointer `allocate` returned still frees, and frees the whole block.
-    deallocate(@ptrCast(&installed), block);
+    deallocate(null, block);
     try std.testing.expectEqual(@as(usize, 1), recorder.frees);
     try std.testing.expectEqual(bytes - prefix_size, recorder.last.ptr);
     try std.testing.expectEqual(prefix_size + size, recorder.last.len);

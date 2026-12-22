@@ -4,7 +4,7 @@ const gantry = @import("gantry");
 
 pub const layers: []const gantry.rules.Layer = &.{
     .{ .name = "C boundary", .patterns = &.{ "src/c.zig", "src/vec.zig" } },
-    .{ .name = "errors and memory", .patterns = &.{ "src/error.zig", "src/memory.zig" } },
+    .{ .name = "errors and memory", .patterns = &.{ "src/error.zig", "src/memory.zig", "src/flat.zig" } },
     .{ .name = "geometry and bake", .patterns = &.{ "src/asserts.zig", "src/bake.zig", "src/geom.zig" } },
     .{ .name = "navmesh and pipeline", .patterns = &.{ "src/navmesh.zig", "src/pipeline.zig" } },
     .{ .name = "query and tile cache", .patterns = &.{ "src/query.zig", "src/tilecache.zig" } },
@@ -25,6 +25,7 @@ pub const references: []const gantry.rules.ReferenceRule = &.{
         "std",
         "zrecast_h",
         "zrecast_options",
+        "zrecast_variant",
     } },
     .{ .name = "source siblings", .suffix = ".zig", .relative = true, .except_targets = &.{"src/**"} },
 };

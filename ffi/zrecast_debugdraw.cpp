@@ -102,7 +102,7 @@ unsigned int HostDebugDraw::areaToCol(unsigned int area) {
 // These are inline in upstream's header, so they cross as entry points rather
 // than as a mirror: an inline definition has no symbol a C host could link,
 // and a second implementation here would be one more thing to keep in step
-// with a re-vendor.
+// with a new release.
 //===----------------------------------------------------------------------===//
 
 ZRC_API uint32_t zrcDebugRgba(int32_t r, int32_t g, int32_t b, int32_t a) {

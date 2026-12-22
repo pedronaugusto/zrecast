@@ -97,8 +97,8 @@ fn cook(a: std.mem.Allocator, io: Io, environ: *const std.process.Environ.Map, t
     } else if (std.mem.startsWith(u8, target.runner, "docker:")) {
         const container = parseDocker(target.runner) orelse return .{ .failed = "malformed docker runner" };
         if (try docker(a, io, environ, container)) |why| return .{ .unrun = why };
-        const mount = try a.print("{s}:/zrecast:ro", .{std.fs.path.dirname(target.binary) orelse "."});
-        try argv.appendSlice(a, &.{ "docker", "run", "--rm", "--platform", container.platform, "-e", "ZRECAST_COOK_DIGESTS=1", "-v", mount, container.image, try a.print("/zrecast/{s}", .{std.fs.path.basename(target.binary)}) });
+        const mount = try a.print("{s}:/zrecast:ro", .{std.Io.Dir.path.dirname(target.binary) orelse "."});
+        try argv.appendSlice(a, &.{ "docker", "run", "--rm", "--platform", container.platform, "-e", "ZRECAST_COOK_DIGESTS=1", "-v", mount, container.image, try a.print("/zrecast/{s}", .{std.Io.Dir.path.basename(target.binary)}) });
     } else return .{ .failed = "unknown runner" };
 
     const run = std.process.run(a, io, .{ .argv = argv.items, .environ_map = environ, .stdout_limit = .limited(max_output_bytes), .stderr_limit = .limited(max_output_bytes), .timeout = seconds(run_seconds) }) catch |err| switch (err) {

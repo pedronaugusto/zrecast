@@ -2,8 +2,8 @@
 
 Zig bindings for [recastnavigation](https://github.com/recastnavigation/recastnavigation):
 Recast bakes a navigation mesh out of level geometry, and Detour paths over
-that mesh at runtime. Upstream v1.6.0 is vendored in `libs/recastnavigation`,
-verbatim, and `build.zig` compiles it.
+that mesh at runtime. Upstream v1.6.0 is a pinned dependency, which
+`build.zig` compiles unmodified.
 
 ## Usage
 
@@ -79,7 +79,7 @@ const walk = try query.findStraightPath(
 
 ## Install
 
-Requires Zig 0.17.0 and libc:
+Requires Zig 0.17.1 and libc:
 
 ```sh
 zig fetch --save git+https://github.com/pedronaugusto/zrecast#main
@@ -99,19 +99,14 @@ A C or C++ host links the library and includes the header it installs:
 exe.root_module.linkLibrary(zrecast_dep.artifact("zrecast"));  // then #include <zrecast.h>
 ```
 
-zrecast's one dependency is [aegis](https://github.com/pedronaugusto/aegis);
-upstream is in the tree.
-
-| Build option | Default | Effect |
-|---|---|---|
-| `-Dshared` | off | Build the C library as a shared object |
-| `-Denable_asserts` | on in Debug | Keep Recast's and Detour's internal asserts, in any mode |
-| `-Dsanitize_c` | off | Compile the C++ with Zig's undefined-behaviour sanitizer |
+zrecast depends on [aegis](https://github.com/pedronaugusto/aegis) and on
+upstream itself, both pinned by hash in its manifest. The library is static, and
+keeps Recast's and Detour's internal asserts in Debug alone.
 
 ## Features
 
 - Every public name in Recast, Detour, DetourCrowd, DetourTileCache and
-  DebugUtils at the vendored version carries a verdict: bound through the C
+  DebugUtils at the pinned version carries a verdict: bound through the C
   boundary, reimplemented in Zig, C++-only with the reason, or declared
   upstream and defined nowhere. `bay check-coverage` re-derives the names from
   the headers and checks each verdict against the tree.
@@ -160,7 +155,7 @@ upstream is in the tree.
 
 [docs/design.md](docs/design.md) has the layers, the bound surface capability
 by capability, what upstream does that the boundary checks for it, the cook's
-determinism, and how the vendored copy is checked and updated.
+determinism, and how to move to a new upstream release.
 
 ## Testing
 
@@ -190,7 +185,7 @@ so no third-party meshes are shipped. `bay probe` breaks each invariant in
 | **53** | reimplemented on the Zig side (`ZIG`), each naming its mirror |
 | **1** | declared upstream and defined nowhere (`UNDEFINED`), so no host can call it |
 | **1169** | assertions in the standalone C smoke test |
-| **30** | vendored recastnavigation translation units `build.zig` compiles |
+| **30** | recastnavigation translation units `build.zig` compiles |
 | **101** | invariants `bay probe` mutates, each with the test that must notice |
 <!-- END GENERATED -->
 
@@ -200,6 +195,6 @@ committed block differs, or if a document states a number by hand that
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE), which covers this package's own code. Vendored
+MIT, see [LICENSE](LICENSE), which covers this package's own code.
 recastnavigation is zlib-licensed, copyright Mikko Mononen and contributors;
-its licence text ships with the package at `libs/recastnavigation/License.txt`.
+its licence text is `License.txt` in the fetched dependency.

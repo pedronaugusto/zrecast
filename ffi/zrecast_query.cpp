@@ -368,7 +368,7 @@ ZrcResult zrcFindPath(const ZrcNavMeshQuery* query, ZrcPolyRef start_ref,
 
   int count = 0;
   // ZrcPolyRef and dtPolyRef are the same type; zrecast_abi.cpp fails the build
-  // if a re-vendor changes that, so no cast is needed or wanted here.
+  // if a release changes that, so no cast is needed or wanted here.
   const dtStatus status =
       query->impl->findPath(start_ref, end_ref, start_pos, end_pos, &filter->impl,
                             out_path, &count, max_path);

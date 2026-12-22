@@ -42,7 +42,7 @@ pub fn main(init: std.process.Init) !u8 {
         .{ .value = try a.print("{d}", .{ledger.zig}), .description = "reimplemented on the Zig side (`ZIG`), each naming its mirror" },
         .{ .value = try a.print("{d}", .{ledger.undefined}), .description = "declared upstream and defined nowhere (`UNDEFINED`), so no host can call it" },
         .{ .value = try a.print("{d}", .{try countLines(a, io, cwd, "tests/c_smoke.c", "CHECK(")}), .description = "assertions in the standalone C smoke test" },
-        .{ .value = try a.print("{d}", .{try countTranslationUnits(a, io, cwd)}), .description = "vendored recastnavigation translation units `build.zig` compiles" },
+        .{ .value = try a.print("{d}", .{try countTranslationUnits(a, io, cwd)}), .description = "recastnavigation translation units `build.zig` compiles" },
         .{ .value = try a.print("{d}", .{try countFiles(io, cwd, "ci/probes", ".patch")}), .description = "invariants `bay probe` mutates, each with the test that must notice" },
     };
     var stdout = Io.File.stdout().writer(io, &buffer);
@@ -116,12 +116,12 @@ fn startingWith(text: []const u8, prefix: []const u8) usize {
     return count;
 }
 
-/// The quoted `libs/recastnavigation/….cpp` paths in build.zig.
+/// The quoted upstream `.cpp` paths in build.zig, each in a `Source/`.
 fn countTranslationUnits(a: std.mem.Allocator, io: Io, root: Io.Dir) !usize {
     const text = try aegis.own.readFile(io, root, "build.zig", a, .fromRaw(max_file_bytes));
     var count: usize = 0;
     var from: usize = 0;
-    while (std.mem.findPos(u8, text, from, "\"libs/recastnavigation/")) |at| {
+    while (std.mem.findPos(u8, text, from, "/Source/")) |at| {
         const end = std.mem.findScalarPos(u8, text, at + 1, '"') orelse break;
         if (std.mem.endsWith(u8, text[at + 1 .. end], ".cpp")) count += 1;
         from = end + 1;

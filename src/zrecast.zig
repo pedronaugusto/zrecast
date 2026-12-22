@@ -246,7 +246,7 @@ pub const DebugDraw = debugdraw_mod.DebugDraw;
 pub const DebugDrawPrimitive = debugdraw_mod.Primitive;
 pub const NavMeshDrawOptions = debugdraw_mod.NavMeshDrawOptions;
 pub const DisplayList = debugdraw_mod.DisplayList;
-pub const FileIO = debugdraw_mod.FileIO;
+pub const FileIo = debugdraw_mod.FileIo;
 pub const debug_pi = c.debug_pi;
 pub const rgba = debugdraw_mod.rgba;
 pub const rgbaFloat = debugdraw_mod.rgbaFloat;
@@ -282,10 +282,6 @@ pub const poly_flag_walkable = c.poly_flag_walkable;
 /// Area ids a query filter holds a cost for: an id is below this.
 pub const max_areas = c.max_areas;
 
-/// Build options the C library was actually compiled with, so a consumer can
-/// branch on them instead of assuming.
-pub const options = @import("zrecast_options");
-
 //=============================================================================
 // Versions
 //=============================================================================
@@ -313,7 +309,7 @@ pub fn version() Version {
     return Version.unpack(c.zrcVersion());
 }
 
-/// Version of the vendored recastnavigation tree.
+/// Version of the recastnavigation compiled in.
 pub fn recastVersion() Version {
     return Version.unpack(c.zrcRecastVersion());
 }
@@ -336,6 +332,7 @@ test {
     _ = tilecache_mod;
     _ = debugdraw_mod;
     // Only reachable in a test build, where the fixture library is linked.
+    _ = @import("flat.zig");
     _ = @import("integration_test.zig");
     _ = @import("abi_test.zig");
 }
@@ -1455,7 +1452,7 @@ test "version reporting is wired up" {
         "{d}.{d}.{d}",
         .{ v.major, v.minor, v.patch },
     );
-    try std.testing.expectEqualStrings(options.package_version, got);
+    try std.testing.expectEqualStrings(@import("zrecast_options").package_version, got);
 
     const upstream = recastVersion();
     try std.testing.expectEqual(@as(u8, 1), upstream.major);

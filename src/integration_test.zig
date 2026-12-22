@@ -278,7 +278,7 @@ test "a configuration whose voxel arithmetic overflows an int is refused" {
     // by a caller-supplied cell size. A float-to-int conversion that does not
     // fit is undefined behaviour rather than a wrap, so each of these would be
     // a sanitizer trap — and, unsanitized, an arbitrary voxel count — if the
-    // conversions were not saturating. Run under `-Dsanitize_c=true` this test
+    // conversions were not saturating. In the sanitized arm this test
     // is what proves they are.
     const gpa = std.testing.allocator;
     zrecast.setAllocator(gpa);
@@ -490,6 +490,58 @@ test "every partition mode bakes the fixture" {
         defer poly.deinit();
         try std.testing.expect((try poly.info(&failure)).poly_count > 0);
     }
+}
+
+/// Reads `mesh`'s first polygon through `polys`: its first three corners are
+/// real, and a buffer that is no whole number of polygons is refused under
+/// `call`.
+fn expectReadablePolys(mesh: anytype, call: zrecast.Call) !void {
+    var failure: zrecast.Failure = .{};
+    const info = try mesh.info(&failure);
+    try std.testing.expect(info.poly_count > 0);
+    var entries: [2 * 16]u16 = undefined;
+    const stride = 2 * @as(usize, @intCast(info.verts_per_poly));
+    try std.testing.expect(stride <= entries.len);
+    try mesh.polys(0, entries[0..stride], &failure);
+    for (entries[0..3]) |corner| try std.testing.expect(corner < info.vert_count);
+    try std.testing.expectError(zrecast.Error.InvalidArgument, mesh.polys(0, entries[0 .. stride - 1], &failure));
+    try std.testing.expectEqual(call, failure.frames()[0].call);
+}
+
+test "a poly mesh's polygons read back whole, by the stride its info gives" {
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    const poly = try bakeFixture(null);
+    defer poly.deinit();
+    try expectReadablePolys(poly, .poly_mesh_polys);
+}
+
+test "both avoidance samplers choose a velocity and count what they scored" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+
+    const avoidance = try zrecast.AvoidanceQuery.init(4, 4, &failure);
+    defer avoidance.deinit();
+    // An agent running at an obstacle dead ahead has to give way.
+    try avoidance.addCircle(.{ 3, 0, 0 }, 1, .{ 0, 0, 0 }, .{ 0, 0, 0 }, &failure);
+    const wanted: [3]f32 = .{ 2, 0, 0 };
+    var params = zrecast.avoidanceParamsDefault();
+    inline for (.{ zrecast.AvoidanceQuery.sampleGrid, zrecast.AvoidanceQuery.sampleAdaptive }) |sample| {
+        const chosen = try sample(avoidance, .{ 0, 0, 0 }, 0.5, 2, wanted, wanted, params, null, &failure);
+        try std.testing.expect(chosen.samples > 1);
+        for (chosen.velocity) |axis| try std.testing.expect(std.math.isFinite(axis));
+        try std.testing.expect(!std.mem.eql(f32, &wanted, &chosen.velocity));
+    }
+    // Each names itself when it refuses.
+    params.grid_size = 1;
+    try std.testing.expectError(
+        zrecast.Error.InvalidArgument,
+        avoidance.sampleGrid(.{ 0, 0, 0 }, 0.5, 2, wanted, wanted, params, null, &failure),
+    );
+    try std.testing.expectEqual(zrecast.Call.avoidance_sample_grid, failure.frames()[0].call);
 }
 
 //=============================================================================
@@ -865,11 +917,8 @@ fn anyImage(seed: *ImageSeed, case: *shakedown.Case) !void {
     var corridor: [64]zrecast.PolyRef = undefined;
     const path = query.findPath(ref, ref, near.point, seed.anchor, filter, &corridor, &failure) catch return;
     var corners: [16][3]f32 = undefined;
-    // glint-ignore: Z026 -- the property is that a mutant never crashes a query; a refusal is an accepted outcome
     _ = query.findStraightPath(near.point, seed.anchor, corridor[0..path.len], .{}, &corners, null, null, &failure) catch {};
-    // glint-ignore: Z026 -- the property is that a mutant never crashes a query; a refusal is an accepted outcome
     _ = query.raycast(ref, near.point, seed.anchor, filter, .{}, null, null, &failure) catch {};
-    // glint-ignore: Z026 -- the property is that a mutant never crashes a query; a refusal is an accepted outcome
     _ = query.moveAlongSurface(ref, near.point, seed.anchor, filter, null, &failure) catch {};
 }
 
@@ -2385,9 +2434,7 @@ fn anyTile(seeds: *const TileSeeds, case: *shakedown.Case) !void {
     if (query.findNearestPoly(centre, .{ 10, 10, 10 }, filter, &failure)) |near| {
         if (near.ref) |poly| {
             var corridor: [64]zrecast.PolyRef = undefined;
-            // glint-ignore: Z026 -- the property is that a mutant never crashes a query; a refusal is an accepted outcome
             _ = query.findPath(poly, poly, near.point, centre, filter, &corridor, &failure) catch {};
-            // glint-ignore: Z026 -- the property is that a mutant never crashes a query; a refusal is an accepted outcome
             _ = query.raycast(poly, near.point, centre, filter, .{}, null, null, &failure) catch {};
         }
     } else |_| {}
@@ -3054,7 +3101,6 @@ fn anyLayer(seeds: *const LayerSeeds, case: *shakedown.Case) !void {
     const mesh = try zrecast.NavMesh.initTiled(seeds.grid, @intCast(seeds.params.max_tiles), 1 << 14, &failure);
     defer mesh.deinit();
     const ref = cache.addTile(.init(bytes), &failure) catch return;
-    // glint-ignore: Z026 -- the property is that a stored layer never crashes a rebuild; a refusal is an accepted outcome
     cache.buildNavMeshTile(ref, mesh, &failure) catch {};
     try cache.removeTile(ref, &failure);
 }
@@ -3206,7 +3252,7 @@ test "a reference naming a free slot is refused rather than dereferenced" {
     // unsigned arithmetic cannot wrap into a reference naming something else.
     try std.testing.expect(free_slot != null and free_slot.? > slots[0]);
 
-    // aegis: design: a test forging a reference from two real ones, to prove the boundary refuses it
+    // a test forging a reference from two real ones, to prove the boundary refuses it
     const span = refs[1].raw() - refs[0].raw();
     const slot_step = span / (slots[1] - slots[0]);
     try std.testing.expect(slot_step > 0);
@@ -3214,7 +3260,7 @@ test "a reference naming a free slot is refused rather than dereferenced" {
 
     // Same salt as the two resident references, an index that has never held a
     // tile: everything getTileByRef looks at, and nothing it does not.
-    // aegis: design: the forged reference, the two real ones' salt at a slot never filled
+    // the forged reference, the two real ones' salt at a slot never filled
     const forged = forge(zrecast.TileRef, refs[0].raw() +% slot_step *% (free_slot.? -% slots[0]));
     try std.testing.expect(forged != refs[0] and forged != refs[1]);
 
@@ -4392,6 +4438,42 @@ test "an off-mesh connection is a corner a path can be told to animate" {
     try std.testing.expect(try linked.crossesLink(fixture.start, fixture.goal));
 }
 
+test "a corridor crosses an off-mesh connection, and says when it was not at one" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+
+    const links = [_]zrecast.OffMeshConnection{wallJump(true)};
+    const world = try LinkedWorld.init(.{ .connections = &links });
+    defer world.deinit();
+    const start = try world.query.findNearestPoly(fixture.start, search_extents, world.filter, &failure);
+    const end = try world.query.findNearestPoly(fixture.goal, search_extents, world.filter, &failure);
+    var polys: [128]zrecast.PolyRef = undefined;
+    const path = try world.query.findPath(start.ref.?, end.ref.?, start.point, end.point, world.filter, &polys, &failure);
+    const at = for (polys[0..path.len], 0..) |ref, i| {
+        if (try world.mesh.polyType(ref, &failure) == .offmesh_connection) break i;
+    } else return error.NoConnectionOnThePath;
+    try std.testing.expect(at > 0);
+
+    const corridor = try zrecast.PathCorridor.init(polys.len, &failure);
+    defer corridor.deinit();
+    try corridor.reset(start.ref, start.point, &failure);
+    try corridor.setCorridor(end.point, polys[0..path.len], &failure);
+
+    const crossed = try corridor.moveOverOffMeshConnection(polys[at], world.query, &failure);
+    try std.testing.expect(crossed.moved);
+    try std.testing.expectEqual(polys[at - 1], crossed.from.?);
+    try std.testing.expectEqual(polys[at], crossed.connection.?);
+
+    // The connection is behind the corridor now, so a second crossing is
+    // answered "not there" with no polygon in it.
+    const again = try corridor.moveOverOffMeshConnection(polys[at], world.query, &failure);
+    try std.testing.expect(!again.moved);
+    try std.testing.expectEqual(@as(?zrecast.PolyRef, null), again.from);
+    try std.testing.expectEqual(@as(?zrecast.PolyRef, null), again.connection);
+}
+
 test "a one-way connection cannot be discovered from the far end" {
     const gpa = std.testing.allocator;
     zrecast.setAllocator(gpa);
@@ -4976,7 +5058,6 @@ fn anyState(seed: *const StateSeed, case: *shakedown.Case) !void {
     defer query.deinit();
     const filter = try zrecast.QueryFilter.initDefault(&failure);
     defer filter.deinit();
-    // glint-ignore: Z026 -- the property is that restored state never crashes a query; a refusal is an accepted outcome
     _ = query.findNearestPoly(fixture.start, search_extents, filter, &failure) catch {};
 }
 
@@ -6299,7 +6380,7 @@ test "the assertion seam reports the build it was compiled into" {
     // release build cannot call a handler at all, and a host that could not
     // ask would have no way to know.
     try std.testing.expectEqual(
-        zrecast.options.enable_asserts,
+        @import("zrecast_variant").asserts,
         zrecast.assertsEnabled(),
     );
 
@@ -7841,7 +7922,7 @@ test "a crowd's borrowed pieces are the ones it is driving" {
 
 /// A renderer that counts instead of drawing.
 ///
-/// The counts are exact, so a re-vendor that changes what a host would see on
+/// The counts are exact, so a release that changes what a host would see on
 /// screen changes a number here. `runs` also proves the protocol: every
 /// `begin` is closed by an `end`, and no vertex arrives outside a run.
 pub const DrawRecorder = struct {
@@ -8068,7 +8149,7 @@ test "every Recast container draws into a Zig renderer, and the counts hold" {
     const draw = zrecast.DebugDraw.of(&recorder);
 
     // Each count below is what upstream emits for this fixture at the default
-    // configuration, asserted exactly: a re-vendor that changes tessellation
+    // configuration, asserted exactly: a release that changes tessellation
     // changes what a host sees, and the cook is byte-identical across modes.
     // One quad per span, four vertices each, in a single run. The walkable
     // form draws the same geometry and differs only in the colour it picks.
@@ -8432,6 +8513,7 @@ test "the layered heightfield and a tile cache rebuild draw into a Zig renderer"
 
     const rebuilt = try zrecast.TileCachePolyMesh.init(null, traced, &failure);
     defer rebuilt.deinit();
+    try expectReadablePolys(rebuilt, .tile_cache_poly_mesh_polys);
     try draw.tileCachePolyMesh(rebuilt, layer.bmin, config.cell_size, config.cell_height, &failure);
     try recorder.expectWellFormed();
     recorder.reset();
@@ -8493,13 +8575,13 @@ test "the primitive helpers emit the runs they are named for" {
     try recorder.expectWellFormed();
     recorder.reset();
 
-    try draw.gridXZ(.{ 0, 0, 0 }, 4, 4, 1.0, col, 1.0, &failure);
+    try draw.gridXz(.{ 0, 0, 0 }, 4, 4, 1.0, col, 1.0, &failure);
     try recorder.expectWellFormed();
     recorder.reset();
 
     // The grid is drawn as fence posts rather than cells: `w + 1` lines one
     // way and `h + 1` the other, so a zero-cell grid is still a cross of two.
-    try draw.gridXZ(.{ 0, 0, 0 }, 0, 0, 1.0, col, 1.0, &failure);
+    try draw.gridXz(.{ 0, 0, 0 }, 0, 0, 1.0, col, 1.0, &failure);
     try std.testing.expectEqual(@as(u32, 4), recorder.total());
     recorder.reset();
 
@@ -8657,7 +8739,7 @@ test "a display list records a run and replays it into another renderer" {
 }
 
 /// A byte stream over a growable buffer, written and read back through the
-/// `FileIO` hooks.
+/// `FileIo` hooks.
 pub const MemoryStream = struct {
     bytes: std.ArrayList(u8),
     gpa: std.mem.Allocator,
@@ -8717,7 +8799,7 @@ test "a polygon mesh and its detail mesh dump to OBJ through a Zig stream" {
 
     var stream = MemoryStream.init(gpa, true);
     defer stream.deinit();
-    try zrecast.dumpPolyMeshToObj(poly, zrecast.FileIO.of(&stream), &failure);
+    try zrecast.dumpPolyMeshToObj(poly, zrecast.FileIo.of(&stream), &failure);
 
     const text = stream.bytes.items;
     try std.testing.expect(std.mem.startsWith(u8, text, "# Recast Navmesh\n"));
@@ -8742,12 +8824,12 @@ test "a polygon mesh and its detail mesh dump to OBJ through a Zig stream" {
     try expectRefusal(
         zrecast.Error.InvalidArgument,
         &failure,
-        zrecast.dumpPolyMeshToObj(poly, zrecast.FileIO.of(&stream), &failure),
+        zrecast.dumpPolyMeshToObj(poly, zrecast.FileIo.of(&stream), &failure),
     );
 
     var detail = MemoryStream.init(gpa, true);
     defer detail.deinit();
-    try zrecast.dumpPolyMeshDetailToObj(poly, zrecast.FileIO.of(&detail), &failure);
+    try zrecast.dumpPolyMeshDetailToObj(poly, zrecast.FileIo.of(&detail), &failure);
     try std.testing.expect(detail.bytes.items.len > 0);
     try std.testing.expect(std.mem.find(u8, detail.bytes.items, "\nf ") != null);
 
@@ -8757,7 +8839,7 @@ test "a polygon mesh and its detail mesh dump to OBJ through a Zig stream" {
     defer bare.deinit();
     var none = MemoryStream.init(gpa, true);
     defer none.deinit();
-    try zrecast.dumpPolyMeshDetailToObj(bare, zrecast.FileIO.of(&none), &failure);
+    try zrecast.dumpPolyMeshDetailToObj(bare, zrecast.FileIo.of(&none), &failure);
     try std.testing.expect(std.mem.find(u8, none.bytes.items, "\nv ") == null);
     try std.testing.expect(std.mem.find(u8, none.bytes.items, "\nf ") == null);
 }
@@ -8773,11 +8855,11 @@ test "a contour set survives a dump and a read" {
 
     var stream = MemoryStream.init(gpa, true);
     defer stream.deinit();
-    try zrecast.dumpContourSet(stages.contours, zrecast.FileIO.of(&stream), &failure);
+    try zrecast.dumpContourSet(stages.contours, zrecast.FileIo.of(&stream), &failure);
     try std.testing.expect(stream.bytes.items.len > 0);
 
     stream.rewind();
-    const read_back = try zrecast.readContourSet(zrecast.FileIO.of(&stream), &failure);
+    const read_back = try zrecast.readContourSet(zrecast.FileIo.of(&stream), &failure);
     defer read_back.deinit();
 
     const before = try stages.contours.info(&failure);
@@ -8827,7 +8909,7 @@ test "a contour set survives a dump and a read" {
     try expectRefusal(
         zrecast.Error.BadFormat,
         &failure,
-        zrecast.readContourSet(zrecast.FileIO.of(&garbage), &failure),
+        zrecast.readContourSet(zrecast.FileIo.of(&garbage), &failure),
     );
 }
 
@@ -8842,10 +8924,10 @@ test "a compact heightfield survives a dump and a read" {
 
     var stream = MemoryStream.init(gpa, true);
     defer stream.deinit();
-    try zrecast.dumpCompactHeightfield(stages.compact, zrecast.FileIO.of(&stream), &failure);
+    try zrecast.dumpCompactHeightfield(stages.compact, zrecast.FileIo.of(&stream), &failure);
 
     stream.rewind();
-    const read_back = try zrecast.readCompactHeightfield(zrecast.FileIO.of(&stream), &failure);
+    const read_back = try zrecast.readCompactHeightfield(zrecast.FileIo.of(&stream), &failure);
     defer read_back.deinit();
 
     // Every field the format carries, in one comparison.
@@ -8891,7 +8973,7 @@ test "a dump refuses a stream with a hook missing" {
 
     var stream = MemoryStream.init(gpa, true);
     defer stream.deinit();
-    const complete = zrecast.FileIO.of(&stream);
+    const complete = zrecast.FileIo.of(&stream);
     inline for (.{ "is_writing", "is_reading", "write", "read" }) |field| {
         var holed = complete;
         @field(holed, field) = null;

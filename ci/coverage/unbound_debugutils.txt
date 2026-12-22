@@ -32,7 +32,7 @@ DebugUtils	func:-::duDebugDrawCylinderWire/9	BOUND	zrcDebugDrawCylinderWire
 DebugUtils	func:-::duDebugDrawGridXZ/9	BOUND	zrcDebugDrawGridXZ, with the negative grid extents upstream would loop over refused
 DebugUtils	func:-::duDebugDrawHeightfieldLayer/3	BOUND	zrcDebugDrawHeightfieldLayer, which bounds the sheet index against the set rather than indexing it blind
 DebugUtils	func:-::duDebugDrawHeightfieldLayers/2	BOUND	zrcDebugDrawHeightfieldLayers
-DebugUtils	func:-::duDebugDrawHeightfieldLayersRegions/2	UNDEFINED	RecastDebugDraw.h:34 declares it and no vendored source defines it; rcHeightfieldLayer carries heights, areas and connections and no region ids, so there would be nothing to draw
+DebugUtils	func:-::duDebugDrawHeightfieldLayersRegions/2	UNDEFINED	RecastDebugDraw.h:34 declares it and no upstream source defines it; rcHeightfieldLayer carries heights, areas and connections and no region ids, so there would be nothing to draw
 DebugUtils	func:-::duDebugDrawHeightfieldSolid/2	BOUND	zrcDebugDrawHeightfieldSolid
 DebugUtils	func:-::duDebugDrawHeightfieldWalkable/2	BOUND	zrcDebugDrawHeightfieldWalkable
 DebugUtils	func:-::duDebugDrawNavMesh/3	BOUND	zrcDebugDrawNavMesh

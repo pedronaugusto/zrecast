@@ -1,7 +1,6 @@
 //! Refuses comment blocks that have stopped being reference documentation:
 //! a block longer than its cap, or a comment line in the narrative register.
-//! Length per block, not density. Only the package's own sources: the
-//! vendored tree is upstream's to comment.
+//! Length per block, not density.
 const std = @import("std");
 const aegis = @import("aegis");
 const Io = std.Io;

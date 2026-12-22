@@ -8,15 +8,14 @@ boundary stands in front of, and how each claim the README makes is checked.
 Upstream is C++, and C++ does not cross a linking boundary intact, so the
 package is three layers and a new capability lands in each.
 
-1. **`libs/recastnavigation` is upstream, byte for byte.** Nothing is added or
-   changed there; `bay check-vendor` compares it against the pinned commit,
-   both ways, and fails on a local edit or a file upstream does not have.
-   Behaviour upstream lacks belongs in the next layer.
+1. **Upstream is recastnavigation, byte for byte.** It is a dependency pinned
+   by commit and content hash in `build.zig.zon`, and `build.zig` compiles its
+   sources as they are. Behaviour upstream lacks belongs in the next layer.
 2. **`ffi/` is the C boundary.** One translation unit per concern
    (`zrecast_bake.cpp`, `zrecast_query.cpp`, …), each entry point `ZRC_API` and
    `zrc`-prefixed, declared in the one public header `ffi/zrecast.h` with
    `Zrc`-prefixed types. A mirrored struct or constant gets a `static_assert`
-   in `ffi/zrecast_abi.cpp` against upstream's definition, so a re-vendor that
+   in `ffi/zrecast_abi.cpp` against upstream's definition, so a release that
    moves anything fails the build. Validation lives here too: an index, a
    length or a reference upstream would trust is checked before upstream sees
    it, and each refusal is recorded under
@@ -84,7 +83,7 @@ the two things that usually cause it.
 looks like as points, lines, triangles and quads; what those become is the
 host's. `DebugDraw` is that seam as a Zig struct, built from a renderer type's
 own methods at compile time, so a renderer is a Zig struct rather than a table
-of C callbacks, and the four hooks of `FileIO` are the same for bytes, so a
+of C callbacks, and the four hooks of `FileIo` are the same for bytes, so a
 dump reaches whatever a host calls a file. Nothing in that half allocates,
 mutates a container, or affects a navmesh a query will see. The two read
 entry points are the exception and say so.
@@ -324,8 +323,8 @@ gate; this is the same answer in prose, grouped by what a host is trying to do.
 
 The suite says the code works. It says nothing about how much of Recast and
 Detour a host can get at. That is answered by a generated record, one line per
-public upstream name, and by a gate that re-derives the name list from the
-vendored headers so a name cannot go missing quietly.
+public upstream name, and by a gate that re-derives the name list from
+upstream's headers so a name cannot go missing quietly.
 
 ### The verdicts
 
@@ -343,9 +342,9 @@ and `DebugUtils/` carries exactly one:
   and the scalar helpers around them. The evidence names the mirror in
   `src/vec.zig`, and that file's bit-identity test against linkable shims over
   upstream's own `inline` definitions is what makes a mirror true.
-- **`UNDEFINED`**: a header declares it and no vendored source defines it, so
+- **`UNDEFINED`**: a header declares it and no upstream source defines it, so
   there is no symbol for any host to call. The evidence names the header and
-  line, and the gate rechecks both halves against the tree: a re-vendor that
+  line, and the gate rechecks both halves against the tree: a release that
   supplies the definition fails until the name is bound. One name carries it,
   `duDebugDrawHeightfieldLayersRegions`, which would also have nothing to draw:
   `rcHeightfieldLayer` carries no region ids.
@@ -526,7 +525,7 @@ the only comparison that sees it, and each of those swaps is verified to fail
 the test.
 
 In the other direction, `static_assert`s in `ffi/zrecast_abi.cpp` fail the
-build if a re-vendored upstream changes:
+build if a newer upstream changes:
 
 - a constant this package mirrors into its own header (`DT_MAX_AREAS`,
   `DT_VERTS_PER_POLYGON`, `RC_WALKABLE_AREA`, the allocator hint enumerators);
@@ -540,12 +539,12 @@ build if a re-vendored upstream changes:
 
 ### Build hygiene
 
-- Source lists are explicit, never globs — a re-vendor cannot silently change
+- Source lists are explicit, never globs — a new release cannot silently change
   what compiles.
 - No `-fno-access-control`. The FFI layer uses only public upstream API.
 - The C undefined-behaviour sanitizer is not switched off to make anything
-  pass. A package build leaves it off unless `-Dsanitize_c` asks for it, and
-  the suite runs one of its three arms against the C++ compiled with it, in
+  pass. What ships has it off, since its runtime is linked only into a
+  compilation that is itself sanitized, and the suite runs one of its three arms against the C++ compiled with it, in
   every optimize mode; see [Known upstream behaviour](#known-upstream-behaviour).
 - `-fno-exceptions` / `-fno-rtti` everywhere except the MSVC ABI, where
   disabling them through Clang flags breaks the Microsoft standard library
@@ -640,10 +639,10 @@ velocity sampler (`DetourObstacleAvoidance.cpp:499-500`, `:535-536`). A host
 that needs a reproducible replay should record its inputs. `ffi/zrecast.h` says
 the same where the crowd is declared.
 
-## The vendored upstream
+## The upstream
 
-`libs/recastnavigation` is a pinned copy of upstream **recastnavigation**,
-verbatim — byte for byte, nothing applied on top. Behaviour this package needs
+Upstream is **recastnavigation**, a dependency fetched by commit and content
+hash, compiled verbatim with nothing applied on top. Behaviour this package needs
 that upstream lacks lives in `ffi/`, on our side of the boundary.
 
 | | |
@@ -652,11 +651,11 @@ that upstream lacks lives in `ffi/`, on our side of the boundary.
 | Version | v1.6.0 |
 | Commit | `6dc1667f580357e8a2154c28b7867bea7e8ad3a7` |
 | Date | 2023-05-21 |
-| License | zlib (`libs/recastnavigation/License.txt`) |
+| License | zlib (`License.txt`) |
 
-v1.6.0 was upstream's most recent tag when last checked, on 2026-10-25 with
-`git ls-remote --tags`; [Re-vendoring](#re-vendoring) is what a newer one
-calls for.
+v1.6.0 was upstream's most recent tag when last checked, on 2026-12-21 with
+`git ls-remote --tags`; [Moving to a new release](#moving-to-a-new-release)
+is what a newer one calls for.
 
 ### What was taken, and what was left behind
 
@@ -689,7 +688,7 @@ are guarded:
 
 `zrcNavMeshSerialize` writes Detour's own tile image. At the pinned version its
 format version (`DT_NAVMESH_VERSION`) is **7**, which `zrcNavMeshDataVersion`
-reports and a `static_assert` pins — a re-vendor that bumps it fails the build,
+reports and a `static_assert` pins — a release that bumps it fails the build,
 which is the point, because every previously written image becomes unreadable.
 
 The image is independent of pointer width (nothing in it is a pointer) but it is
@@ -704,14 +703,14 @@ interchange format.
 
 ### Known upstream behaviour
 
-Recorded so a future re-vendor can check whether any of it has been fixed, and
+Recorded so the next upgrade can check whether any of it has been fixed, and
 so the workarounds are not mistaken for arbitrary defensiveness. Nothing in
 this section is patched: each is handled at the boundary, in `ffi/`, or is
 documented rather than defended where there is no boundary to defend at.
 
 | Upstream | What zrecast does |
 |---|---|
-| `qsort`, five comparators in `dtCreateNavMeshData`, `mergeRegionHoles` and the contour diagonal search: each returns 0 on a tie and `qsort` is not stable, so two C libraries may cook different, equally valid bytes from one input — BV items sorted per axis and serialised into the tile (`DetourNavMeshBuilder.cpp:145-155`, comparators `:40-72`), holes by leftmost vertex (`RecastContour.cpp:727`), diagonal candidates by squared distance (`:773`). | Documented, not defended: the sorts run inside upstream's build functions behind no seam, and rewriting them in the vendored tree is the local divergence `bay check-vendor` refuses; the determinism claim is scoped to match, below the table. |
+| `qsort`, five comparators in `dtCreateNavMeshData`, `mergeRegionHoles` and the contour diagonal search: each returns 0 on a tie and `qsort` is not stable, so two C libraries may cook different, equally valid bytes from one input — BV items sorted per axis and serialised into the tile (`DetourNavMeshBuilder.cpp:145-155`, comparators `:40-72`), holes by leftmost vertex (`RecastContour.cpp:727`), diagonal candidates by squared distance (`:773`). | Documented, not defended: the sorts run inside upstream's build functions behind no seam, and rewriting them upstream is the local divergence this package does not carry; the determinism claim is scoped to match, below the table. |
 | `dtCrowd::removeAgent` clears only the agent's `active` flag (`DetourCrowd.cpp:572-578`) while `dtCrowd::update` walks the parallel `m_agentAnims` by raw slot (`DetourCrowd.cpp:1411-1447`), so an agent removed mid off-mesh crossing leaves a live animation that overwrites the position of whoever takes the slot next, a silently wrong result. | Worked around: `zrcCrowdRemoveAgent` retires the reference at once but, for an agent in `DT_CROWDAGENT_STATE_OFFMESH`, calls `resetMoveTarget` and keeps the slot until `zrcCrowdUpdate` calls upstream's `removeAgent` after the crossing ends, a busy slot `zrcCrowdAddAgent` documents. |
 | `dtProximityGrid`'s `hashPos2` multiplies each cell coordinate by a large prime in `int` (`DetourProximityGrid.cpp:43-46`), so a cell coordinate of magnitude above 29 is signed overflow, which a world wider than roughly a hundred metres reaches at `dtCrowd`'s cell size of `maxAgentRadius * 3`. | Documented, not defended: `dtCrowd::update` calls its private grid with positions the binding never sees, the standalone grid entry points do not bound it either, and `ZRC_PROXIMITY_GRID_SAFE_CELL` in `ffi/zrecast.h` names the limit. |
 | `dtProximityGrid::addItem` floors each bound into an `int` unchecked and loops between them (`DetourProximityGrid.cpp:104-112`): a non-finite bound is an undefined conversion, a box spanning billions of cells a loop that does not end, and a cell coordinate is stored in a `short`, so an item outside its range is filed and never found. | Refused at the boundary: `zrcProximityGridAddItem` and `zrcProximityGridQueryItems` check the box (`zrc::CheckProximityBox`) and return `ZRC_ERR_INVALID_ARGUMENT`. |
@@ -800,19 +799,12 @@ What a host acts on:
 - Run the bake where an allocation failure is fatal anyway — a cook, a tool, a loading screen with a budget; the runtime side (deserialise, query), the half a game runs, is far better behaved.
 - A host building with UBSan should read a trap inside `hashPos2` as the `ZRC_PROXIMITY_GRID_SAFE_CELL` limit.
 
-### Re-vendoring
+### Moving to a new release
 
-`bay check-vendor` (`ci/vendor.zig`) fetches upstream by URL and hash at the
-commit `build.zig.zon` pins, compares every taken path against `libs/` in both
-directions, and requires the table at the top of
-[The vendored upstream](#the-vendored-upstream) to name that commit, so the
-claim about what this copy is gets checked rather than asserted. It runs in
-`bay test`.
-
-1. Point the `recastnavigation` development dependency in `build.zig.zon` at
-   the new tag (`bay add` writes the URL and hash), and copy the taken
-   directories over `libs/recastnavigation/`, keeping the exclusions.
-2. Update the table and `zrcRecastVersion()` in `ffi/zrecast_core.cpp`.
+1. Re-pin the `recastnavigation` dependency at the new tag's commit (`bay add`
+   writes the URL and hash).
+2. Update the table at the top of [The upstream](#the-upstream) and
+   `zrcRecastVersion()` in `ffi/zrecast_core.cpp`.
 3. `bay test`. The `static_assert`s in `ffi/zrecast_abi.cpp` fail the build if
    a mirrored constant, a serialised-image struct size, or the polygon
    reference type has changed; the ABI test fails if the Zig externs have
@@ -824,7 +816,7 @@ claim about what this copy is gets checked rather than asserted. It runs in
    `ci/numbers.zig` that cite the pinned commit are re-measured at the same
    time; each names the upstream file its value sits in.
 6. Add any new source files to `build.zig` deliberately: the explicit lists
-   exist so a re-vendor cannot silently change what gets compiled.
+   exist so a new release cannot silently change what gets compiled.
 
 ## Testing
 
@@ -840,15 +832,14 @@ bay dev bench               # each binding beside the same work in C++
 
 `bay test` is preflight's gate over the package: formatting, the module
 layers, lint, every documented snippet against its source, the checks in
-`ci/` (comments, ignored files, the hand-written numbers, coverage, the vendor
-comparison), a consumer build, and the suite. Every optimize mode runs the
+`ci/` (comments, ignored files, the hand-written numbers,
+coverage), a consumer build, and the suite. Every optimize mode runs the
 same steps with `bay dev ci -Doptimize=<mode>`.
 
 The suite runs three times: against the C++ under Zig's undefined-behaviour
 sanitizer, as a consumer builds it, and with the asserts flipped from the
 mode's default, so both sides of every `NDEBUG` seam run in every mode. The
-gate also builds the library shared, and with the asserts flipped under the
-sanitizer, runs the examples, and runs the bench once.
+gate also builds the library with the asserts flipped under the sanitizer, runs the examples, and runs the bench once.
 
 ### Untrusted bytes
 
@@ -975,8 +966,7 @@ Through the Zig allocator a load measured faster than through upstream's
 
 Issues and pull requests are welcome. These are the rules that fail a build.
 
-- **`libs/recastnavigation` is vendored and is not edited, at all.**
-  `bay check-vendor` compares it against the pinned commit. If upstream needs
+- **Upstream is compiled as fetched, never patched.** If upstream needs
   fixing, fix it upstream; if zrecast needs to work around upstream, do it in
   `ffi/` and record the reason under
   [Known upstream behaviour](#known-upstream-behaviour).

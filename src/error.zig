@@ -61,6 +61,8 @@ pub const Call = enum {
     avoidance_debug_sample_count,
     avoidance_query_create,
     avoidance_query_reset,
+    avoidance_sample_adaptive,
+    avoidance_sample_grid,
     avoidance_segment_at,
     avoidance_segment_count,
     bake_config_cells,

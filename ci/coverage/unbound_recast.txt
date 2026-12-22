@@ -255,11 +255,11 @@ Recast	func:rcIntArray::rcIntArray/0	LANGUAGE	std.ArrayList of i32 - rcIntArray 
 Recast	func:rcIntArray::rcIntArray/1	LANGUAGE	std.ArrayList of i32 - rcIntArray wraps rcTempVector<int> and appears only as a local inside static functions
 Recast	func:rcIntArray::resize/1	LANGUAGE	std.ArrayList of i32 - rcIntArray wraps rcTempVector<int> and appears only as a local inside static functions
 Recast	func:rcIntArray::size/0	LANGUAGE	std.ArrayList of i32 - rcIntArray wraps rcTempVector<int> and appears only as a local inside static functions
-Recast	func:rcPermVector::rcPermVector/0	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in the vendored tree
-Recast	func:rcPermVector::rcPermVector/1(const rcPermVector<T>&)	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in the vendored tree
-Recast	func:rcPermVector::rcPermVector/1(rcSizeType)	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in the vendored tree
-Recast	func:rcPermVector::rcPermVector/2(const T*,const T*)	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in the vendored tree
-Recast	func:rcPermVector::rcPermVector/2(rcSizeType,const T&)	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in the vendored tree
+Recast	func:rcPermVector::rcPermVector/0	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in upstream's tree
+Recast	func:rcPermVector::rcPermVector/1(const rcPermVector<T>&)	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in upstream's tree
+Recast	func:rcPermVector::rcPermVector/1(rcSizeType)	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in upstream's tree
+Recast	func:rcPermVector::rcPermVector/2(const T*,const T*)	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in upstream's tree
+Recast	func:rcPermVector::rcPermVector/2(rcSizeType,const T&)	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in upstream's tree
 Recast	func:rcPolyMesh::rcPolyMesh/0	BOUND	zrcPolyMeshCreate constructs it in place while allocating the container
 Recast	func:rcPolyMesh::~rcPolyMesh/0	BOUND	zrcPolyMeshDestroy triggers it, through rcFreePolyMesh
 Recast	func:rcPolyMeshDetail::rcPolyMeshDetail/0	BOUND	zrcPolyMeshCreate constructs it in place while allocating the container, alongside the polygon half
@@ -273,34 +273,34 @@ Recast	func:rcTempVector::rcTempVector/1(const rcTempVector<T>&)	LANGUAGE	std.Ar
 Recast	func:rcTempVector::rcTempVector/1(rcSizeType)	LANGUAGE	std.ArrayList over a scratch allocator - rcTempVector is rcVectorBase with the temporary hint, and no public function takes one
 Recast	func:rcTempVector::rcTempVector/2(const T*,const T*)	LANGUAGE	std.ArrayList over a scratch allocator - rcTempVector is rcVectorBase with the temporary hint, and no public function takes one
 Recast	func:rcTempVector::rcTempVector/2(rcSizeType,const T&)	LANGUAGE	std.ArrayList over a scratch allocator - rcTempVector is rcVectorBase with the temporary hint, and no public function takes one
-Recast	func:rcVectorBase::assign/2(const T*,const T*)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::assign/2(rcSizeType,const T&)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::back/0()	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::back/0()const	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::begin/0()	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::begin/0()const	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::capacity/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::clear/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::data/0()	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::data/0()const	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::empty/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::end/0()	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::end/0()const	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::front/0()	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::front/0()const	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::pop_back/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::push_back/1	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::rcVectorBase/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::rcVectorBase/1(const rcVectorBase<T, H>&)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::rcVectorBase/1(rcSizeType)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::rcVectorBase/2(const T*,const T*)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::rcVectorBase/2(rcSizeType,const T&)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::reserve/1	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::resize/1	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::resize/2	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::size/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::swap/1	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
-Recast	func:rcVectorBase::~rcVectorBase/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
+Recast	func:rcVectorBase::assign/2(const T*,const T*)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::assign/2(rcSizeType,const T&)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::back/0()	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::back/0()const	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::begin/0()	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::begin/0()const	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::capacity/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::clear/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::data/0()	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::data/0()const	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::empty/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::end/0()	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::end/0()const	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::front/0()	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::front/0()const	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::pop_back/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::push_back/1	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::rcVectorBase/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::rcVectorBase/1(const rcVectorBase<T, H>&)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::rcVectorBase/1(rcSizeType)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::rcVectorBase/2(const T*,const T*)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::rcVectorBase/2(rcSizeType,const T&)	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::reserve/1	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::resize/1	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::resize/2	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::size/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::swap/1	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
+Recast	func:rcVectorBase::~rcVectorBase/0	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
 Recast	type:-::rcAllocFunc	BOUND	ZrcAllocator.allocate - the function a host installs, called with a size and a hint
 Recast	type:-::rcAllocHint	BOUND	ZrcAllocHint
 Recast	type:-::rcAssertFailFunc	BOUND	ZrcAssertFailFunc, which carries a host pointer upstream's own signature has nowhere to put
@@ -319,7 +319,7 @@ Recast	type:-::rcHeightfieldLayerSet	BOUND	ZrcHeightfieldLayerSet, allocated and
 Recast	type:-::rcIntArray	LANGUAGE	std.ArrayList of i32 - rcIntArray wraps rcTempVector<int> and appears only as a local inside static functions
 Recast	type:-::rcLogCategory	BOUND	ZrcLogCategory mirrors it exactly, taken by zrcBuildContextLog
 Recast	type:-::rcNewTag	LANGUAGE	@ptrCast - storage becomes a typed pointer and is assigned directly; Zig's placement construction needs no overload-disambiguation tag the way C++'s placement new does
-Recast	type:-::rcPermVector	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in the vendored tree
+Recast	type:-::rcPermVector	LANGUAGE	std.ArrayList over a persistent allocator - rcPermVector is never instantiated anywhere in upstream's tree
 Recast	type:-::rcPolyMesh	BOUND	ZrcPolyMesh is the same opaque handle zrcPolyMeshBake and zrcPolyMeshCreate both produce
 Recast	type:-::rcPolyMeshDetail	BOUND	the detail half of the same ZrcPolyMesh handle; zrcPolyMeshBuildDetail fills it and zrcPolyMeshDetailMeshes/zrcPolyMeshDetailVerts/zrcPolyMeshDetailTris read it, since there is no separate opaque handle for it
 Recast	type:-::rcScopedDelete	LANGUAGE	defer, which releases at end of scope the way this guard's destructor does
@@ -329,6 +329,6 @@ Recast	type:-::rcSpan	BOUND	ZrcSpan, copied out one column at a time by zrcHeigh
 Recast	type:-::rcSpanPool	BOUND	the chain zrcHeightfieldStorage walks through its own next field to produce ZrcHeightfieldStorage.pool_count; its items array is not itself exposed
 Recast	type:-::rcTempVector	LANGUAGE	std.ArrayList over a scratch allocator - rcTempVector is rcVectorBase with the temporary hint, and no public function takes one
 Recast	type:-::rcTimerLabel	BOUND	ZrcTimerLabel mirrors it, enumerator for enumerator; zrcBuildContextStartTimer, zrcBuildContextStopTimer and zrcBuildContextAccumulatedTime all take it
-Recast	type:-::rcVectorBase	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in the vendored tree is a local inside a static function
+Recast	type:-::rcVectorBase	LANGUAGE	std.ArrayList is the same container; no public Recast function takes or returns one, and every use in upstream's tree is a local inside a static function
 Recast	type:rcVectorBase::size_type	LANGUAGE	isize - rcSizeType is intptr_t, and Zig slices carry their own length, so nothing takes it as a parameter
 Recast	type:rcVectorBase::value_type	LANGUAGE	the element type parameter itself; Zig slices carry it

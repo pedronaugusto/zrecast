@@ -35,13 +35,22 @@ not express, so a port has the reason and not only the diff.
 - `setAssertHandler` returns `void` and `assertHandler` returns `?AssertHandler`:
   neither can be refused from Zig, so their error unions were never an
   answer.
-
-- Builds on Zig 0.17.0, which `build.zig.zon` now requires. The wrapper walks
+- `PathCorridor.OffMeshMove` holds `from` and `connection`, optional
+  references, where `refs` held two integers that were 0 when nothing moved.
+- `FileIO` is `FileIo` and `DebugDraw.gridXZ` is `gridXz`, as `vertexXyz`
+  already was.
+- Builds on Zig 0.17.1, which `build.zig.zon` now requires. The wrapper walks
   0.17's reflection lists and `main` takes `std.process.Init`.
-- `-Dsanitize_c` is off by default, no longer tied to `optimize`. Zig's C
-  sanitizer emits calls into a runtime linked only into a compilation that is
-  itself sanitized, so defaulting it on in Debug handed a consumer who forgot
-  to forward `optimize` a link failure naming a `__ubsan` symbol.
+- The build options are gone, and with them `zrecast.options`: `shared`,
+  `enable_asserts` and `sanitize_c`. The library is static and keeps Recast's
+  and Detour's asserts in Debug alone; `assertsEnabled` says which build it is.
+  Two dependents asking for different options were two copies of the package.
+- `sanitize_c` was also on by default in Debug, which handed a consumer who
+  forgot to forward `optimize` a link failure naming a `__ubsan` symbol.
+- `ffi/zrecast.h` no longer reads `ZRECAST_SHARED`: `ZRC_API` marks an entry
+  point and expands to nothing.
+- recastnavigation is a dependency pinned by commit and hash rather than a copy
+  in `libs/`. It is fetched with the package.
 - The functions that parse bytes take a `zrecast.Image`, aegis's
   untrusted-input type: `NavMesh.initFromBytes`, `NavMesh.addTile`,
   `NavMesh.restoreTileState`, `validate`, `tileLayout`, `swapImageEndian`,
@@ -81,7 +90,7 @@ not express, so a port has the reason and not only the diff.
   the boundary's own calls from a C++ loop, which tells the wrapper's cost
   from the cost of the boundary's checks.
 - `DebugUtils` is bound. Upstream's fifth directory is compiled and every
-  public name in it carries a verdict, so the whole vendored tree is now
+  public name in it carries a verdict, so the whole upstream tree is now
   accounted for rather than four fifths of it. A host can draw the heightfield,
   the compact heightfield, the layered heightfield, the contours, the polygon
   and detail meshes, a navmesh's polygons, bounding-volume tree, portals and
@@ -96,31 +105,29 @@ not express, so a port has the reason and not only the diff.
   pure virtuals unoverridden — and the shim completes it.
 - `RecastDump` is bound: the polygon mesh and the detail mesh dump to Wavefront
   OBJ, and the contour set and the compact heightfield to upstream's binary
-  form and back, through `FileIO` — four hooks a host fills. No file is opened
+  form and back, through `FileIo` — four hooks a host fills. No file is opened
   or named here, and the two reads create their container rather than filling a
   caller's, so a failed read destroys a half-built one instead of handing it
   over. `logBuildTimes` sends a build's twenty-five phase timings to a build
   context's log hook.
 - One upstream name is declared and defined nowhere:
   `duDebugDrawHeightfieldLayersRegions`. The coverage record gained a verdict
-  for exactly that, rechecked against the vendored sources, so a re-vendor that
+  for exactly that, rechecked against upstream's sources, so a release that
   supplies the definition fails the gate until it is bound rather than passing
   with the name quietly excused.
 
 ### Changed
 
-- zrecast depends on [aegis](https://github.com/pedronaugusto/aegis) 0.2.4
+- zrecast depends on [aegis](https://github.com/pedronaugusto/aegis) 0.5.1
   for its untrusted-input type, its checked conversions and its contracts,
   and glint's aegis rules are part of the gate.
 - The development gate is preflight's, run with `bay test`: formatting,
   structure layers, lint, documentation drift, the suite three times (under
   the C sanitizer, without it, and with the asserts flipped), the C smoke test
   against the installed header, with the sanitizer and without it, the
-  examples, the shared and asserts-flipped
-  library builds, and a consumer build. Every check that was a shell script is
-  a Zig program in `ci/`: comments, ignored files, coverage, hand-written
-  numbers and the vendor comparison, which now fetches upstream by URL and
-  hash at the pinned commit.
+  examples, and a consumer build. Every check that was a shell script is
+  a Zig program in `ci/`: comments, ignored files, coverage and hand-written
+  numbers.
 - The mutation probes and the cross-target cook comparison are no longer CI
   jobs. They run on a developer's machine with `bay probe` and
   `bay determinism`, each reporting three outcomes, so a probe the suite
@@ -177,11 +184,6 @@ not express, so a port has the reason and not only the diff.
 - A count the C boundary reports is checked in every build. It was
   `@intCast`, which is undefined behaviour in ReleaseFast and ReleaseSmall
   for a value that does not fit.
-- `-Denable_asserts=true` keeps Recast's and Detour's asserts in ReleaseFast
-  and ReleaseSmall. Zig defines `NDEBUG` for C by itself in those two modes, so
-  the option had no effect there and `assertsEnabled()` reported the asserts
-  gone. The C++ now gets `-UNDEBUG` when the option asks for asserts and
-  `-DNDEBUG` when it does not, in every mode.
 - The assertion handler and the allocator upstream's hooks route to are
   read and written under a lock. A thread installing one while another baked
   or failed an assertion read them unsynchronised, and could see half of the

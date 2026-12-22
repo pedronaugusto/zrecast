@@ -3,7 +3,7 @@
 //
 // Two independent guards live here:
 //
-//   1. static_asserts that fail the BUILD if a re-vendored Recast or Detour
+//   1. static_asserts that fail the BUILD if a newer Recast or Detour
 //      changes a constant this package mirrors, a type it hands to upstream, or
 //      a struct whose size decides how a serialised navmesh is laid out.
 //   2. zrcAbiLayout(), which lets the Zig wrapper assert in a TEST that its
@@ -33,7 +33,7 @@ struct SameType<A, A> {
 // DebugUtils
 //
 // The primitive enum and the navmesh draw flags are mirrored into zrecast.h and
-// cast straight across in zrecast_debugdraw.cpp, so a re-vendor that renumbers
+// cast straight across in zrecast_debugdraw.cpp, so a release that renumbers
 // either would change what a host's renderer is asked to draw with nothing to
 // say so.
 //===----------------------------------------------------------------------===//

@@ -10,8 +10,8 @@ const aegis = @import("aegis");
 const Io = std.Io;
 
 /// The numbers a document may state by hand. Two kinds qualify: arithmetic,
-/// true forever, and a property of the pinned vendor, which moves only at a
-/// re-vendor, whose procedure re-reads the documents.
+/// true forever, and a property of the pinned upstream, which moves only at an
+/// upgrade, whose procedure re-reads the documents.
 const allowed = [_]struct { number: []const u8, reason: []const u8 }{
     .{ .number = "170", .reason = "measured 2026-09-02: the ReleaseFast size gap between a query-only C program (462 KB) and the same with one bake call (634 KB), zig c++ -O2, x86_64-windows; stated as an approximation" },
     .{ .number = "855", .reason = "size of upstream's excluded Tests/ tree, summed file bytes at the pinned commit" },

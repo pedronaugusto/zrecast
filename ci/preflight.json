@@ -1,10 +1,11 @@
 {
+  "site": {"description": "Bindings for Recast and Detour: navmesh baking, queries, crowds and tile caches", "category": "graphics", "license": "MIT"},
+  "policy": "family",
   "sources": ["src"],
   "test_roots": ["src/zrecast.zig"],
-  "test_dependencies": ["shakedown", "zrecast_h"],
+  "test_dependencies": ["shakedown", "zrecast_h", "zrecast_variant"],
   "shipped": {
-    "ffi": "the C boundary: the library compiles its translation units, and the installed header is ffi/zrecast.h",
-    "libs": "the vendored Recast and Detour, which the library compiles"
+    "ffi": "the C boundary: the library compiles its translation units, and the installed header is ffi/zrecast.h"
   },
   "docs": {
     "zig build docs -- usage": {
@@ -21,8 +22,7 @@
     ["zig", "build", "check-comments"],
     ["zig", "build", "check-coverage"],
     ["zig", "build", "check-ignored"],
-    ["zig", "build", "check-numbers"],
-    ["zig", "build", "check-vendor"]
+    ["zig", "build", "check-numbers"]
   ],
   "fuzz": {
     "parsers": [
@@ -39,17 +39,12 @@
       "readCompactHeightfield": "a dump this package wrote: upstream reads it field by field with no length to check a count against"
     }
   },
-  "glint_paths": ["src", "examples", "ci", "build.zig"],
   "glint": {
     "rules": [
       {"id": "P003", "level": "gate"},
       {"id": "Z026", "level": "gate"},
       {"id": "A001", "level": "gate"},
-      {"id": "A002", "level": "gate"},
-      {"id": "A003", "level": "gate"},
-      {"id": "A004", "level": "gate"},
-      {"id": "A005", "level": "gate"},
-      {"id": "A006", "level": "gate"}
+      {"id": "A004", "level": "gate"}
     ]
   }
 }

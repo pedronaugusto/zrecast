@@ -16,6 +16,7 @@
 const aegis = @import("aegis");
 const c = @import("c.zig");
 const err = @import("error.zig");
+const flat = @import("flat.zig");
 const NavMesh = @import("navmesh.zig").NavMesh;
 const NavMeshQuery = @import("query.zig").NavMeshQuery;
 const BorrowedNavMeshQuery = @import("query.zig").BorrowedNavMeshQuery;
@@ -303,7 +304,7 @@ pub const Crowd = struct {
     ) err.Error!void {
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .crowd_agent_boundary_segments, error.InvalidArgument);
         const count = aegis.int.cast(i32, out.len) catch return err.refuse(failure, .crowd_agent_boundary_segments, error.InvalidArgument);
-        const ptr: ?[*]f32 = if (out.len == 0) null else @ptrCast(out.ptr); // aegis: no-danger: each element of the slice is an array of the pointee type, so the slice is one contiguous run of them
+        const ptr: ?[*]f32 = if (out.len == 0) null else flat.partsMut(f32, out).ptr;
         try err.check(failure, .crowd_agent_boundary_segments, c.zrcCrowdAgentBoundarySegments(self.handle, ref, first_i, count, ptr));
     }
 
@@ -877,8 +878,11 @@ pub const PathCorridor = struct {
 
     /// What crossing an off-mesh connection produced.
     pub const OffMeshMove = struct {
-        /// The polygon left, then the one entered.
-        refs: [2]PolyRef,
+        /// The polygon left. Null when nothing moved, and when the connection
+        /// was already the corridor's first polygon.
+        from: ?PolyRef,
+        /// The connection crossed. Null when nothing moved.
+        connection: ?PolyRef,
         start: [3]f32,
         end: [3]f32,
         /// False when the corridor was not at that connection, which is not an
@@ -893,24 +897,26 @@ pub const PathCorridor = struct {
         query: NavMeshQuery,
         failure: *err.Failure,
     ) err.Error!OffMeshMove {
-        var out = OffMeshMove{
-            .refs = .{ 0, 0 },
-            .start = .{ 0, 0, 0 },
-            .end = .{ 0, 0, 0 },
-            .moved = false,
-        };
+        var refs: [2]c.Maybe(PolyRef) = .{ .none, .none };
+        var start: [3]f32 = .{ 0, 0, 0 };
+        var end: [3]f32 = .{ 0, 0, 0 };
         var moved: c.Bool = c.c_false;
         try err.check(failure, .path_corridor_move_over_offmesh_connection, c.zrcPathCorridorMoveOverOffmeshConnection(
             self.handle,
             offmesh_poly,
             query.handle,
-            &out.refs,
-            &out.start,
-            &out.end,
+            &refs,
+            &start,
+            &end,
             &moved,
         ));
-        out.moved = moved != c.c_false;
-        return out;
+        return .{
+            .from = refs[0].get(),
+            .connection = refs[1].get(),
+            .start = start,
+            .end = end,
+            .moved = moved != c.c_false,
+        };
     }
 
     /// Puts `safe_poly` at the front when the first polygon has gone.
@@ -1162,7 +1168,7 @@ pub const LocalBoundary = struct {
     pub fn segments(self: LocalBoundary, first: u32, out: [][6]f32, failure: *err.Failure) err.Error!void {
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .local_boundary_segments, error.InvalidArgument);
         const count = aegis.int.cast(i32, out.len) catch return err.refuse(failure, .local_boundary_segments, error.InvalidArgument);
-        const ptr: ?[*]f32 = if (out.len == 0) null else @ptrCast(out.ptr); // aegis: no-danger: each element of the slice is an array of the pointee type, so the slice is one contiguous run of them
+        const ptr: ?[*]f32 = if (out.len == 0) null else flat.partsMut(f32, out).ptr;
         try err.check(failure, .local_boundary_segments, c.zrcLocalBoundarySegments(self.handle, first_i, count, ptr));
     }
 };

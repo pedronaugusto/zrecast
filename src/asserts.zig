@@ -115,8 +115,3 @@ test "setHandler round-trips through handler, and null clears it" {
     try std.testing.expect(handler() == null);
     setHandler(null);
 }
-
-test "assertsEnabled agrees with how the C library was actually compiled" {
-    const options = @import("zrecast_options");
-    try std.testing.expectEqual(options.enable_asserts, assertsEnabled());
-}

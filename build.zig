@@ -3,59 +3,59 @@ const std = @import("std");
 /// Recast — the navmesh baker.
 ///
 /// This list is explicit rather than a directory glob: a glob would silently
-/// start compiling whatever a future re-vendor drops in.
+/// start compiling whatever a future release adds.
 const recast_sources = [_][]const u8{
-    "libs/recastnavigation/Recast/Source/Recast.cpp",
-    "libs/recastnavigation/Recast/Source/RecastAlloc.cpp",
-    "libs/recastnavigation/Recast/Source/RecastArea.cpp",
-    "libs/recastnavigation/Recast/Source/RecastAssert.cpp",
-    "libs/recastnavigation/Recast/Source/RecastContour.cpp",
-    "libs/recastnavigation/Recast/Source/RecastFilter.cpp",
-    "libs/recastnavigation/Recast/Source/RecastLayers.cpp",
-    "libs/recastnavigation/Recast/Source/RecastMesh.cpp",
-    "libs/recastnavigation/Recast/Source/RecastMeshDetail.cpp",
-    "libs/recastnavigation/Recast/Source/RecastRasterization.cpp",
-    "libs/recastnavigation/Recast/Source/RecastRegion.cpp",
+    "Recast/Source/Recast.cpp",
+    "Recast/Source/RecastAlloc.cpp",
+    "Recast/Source/RecastArea.cpp",
+    "Recast/Source/RecastAssert.cpp",
+    "Recast/Source/RecastContour.cpp",
+    "Recast/Source/RecastFilter.cpp",
+    "Recast/Source/RecastLayers.cpp",
+    "Recast/Source/RecastMesh.cpp",
+    "Recast/Source/RecastMeshDetail.cpp",
+    "Recast/Source/RecastRasterization.cpp",
+    "Recast/Source/RecastRegion.cpp",
 };
 
 /// Detour — the runtime query side. Depends on nothing from Recast; the two are
 /// linked into one library here only because one package ships both.
 const detour_sources = [_][]const u8{
-    "libs/recastnavigation/Detour/Source/DetourAlloc.cpp",
-    "libs/recastnavigation/Detour/Source/DetourAssert.cpp",
-    "libs/recastnavigation/Detour/Source/DetourCommon.cpp",
-    "libs/recastnavigation/Detour/Source/DetourNavMesh.cpp",
-    "libs/recastnavigation/Detour/Source/DetourNavMeshBuilder.cpp",
-    "libs/recastnavigation/Detour/Source/DetourNavMeshQuery.cpp",
-    "libs/recastnavigation/Detour/Source/DetourNode.cpp",
+    "Detour/Source/DetourAlloc.cpp",
+    "Detour/Source/DetourAssert.cpp",
+    "Detour/Source/DetourCommon.cpp",
+    "Detour/Source/DetourNavMesh.cpp",
+    "Detour/Source/DetourNavMeshBuilder.cpp",
+    "Detour/Source/DetourNavMeshQuery.cpp",
+    "Detour/Source/DetourNode.cpp",
 };
 
 /// DetourTileCache — dynamic obstacles carved into a baked mesh at runtime.
 /// Depends on Detour's headers and on nothing from Recast.
 const detour_tile_cache_sources = [_][]const u8{
-    "libs/recastnavigation/DetourTileCache/Source/DetourTileCache.cpp",
-    "libs/recastnavigation/DetourTileCache/Source/DetourTileCacheBuilder.cpp",
+    "DetourTileCache/Source/DetourTileCache.cpp",
+    "DetourTileCache/Source/DetourTileCacheBuilder.cpp",
 };
 
 /// DetourCrowd — local steering and avoidance for many agents at once.
 /// Depends on Detour's headers and on nothing from Recast.
 const detour_crowd_sources = [_][]const u8{
-    "libs/recastnavigation/DetourCrowd/Source/DetourCrowd.cpp",
-    "libs/recastnavigation/DetourCrowd/Source/DetourLocalBoundary.cpp",
-    "libs/recastnavigation/DetourCrowd/Source/DetourObstacleAvoidance.cpp",
-    "libs/recastnavigation/DetourCrowd/Source/DetourPathCorridor.cpp",
-    "libs/recastnavigation/DetourCrowd/Source/DetourPathQueue.cpp",
-    "libs/recastnavigation/DetourCrowd/Source/DetourProximityGrid.cpp",
+    "DetourCrowd/Source/DetourCrowd.cpp",
+    "DetourCrowd/Source/DetourLocalBoundary.cpp",
+    "DetourCrowd/Source/DetourObstacleAvoidance.cpp",
+    "DetourCrowd/Source/DetourPathCorridor.cpp",
+    "DetourCrowd/Source/DetourPathQueue.cpp",
+    "DetourCrowd/Source/DetourProximityGrid.cpp",
 };
 
 /// DebugUtils — what a bake produced, drawn through a host's renderer, and
 /// dumped to a host's bytes. Depends on Recast's, Detour's and the tile
 /// cache's headers.
 const debug_utils_sources = [_][]const u8{
-    "libs/recastnavigation/DebugUtils/Source/DebugDraw.cpp",
-    "libs/recastnavigation/DebugUtils/Source/DetourDebugDraw.cpp",
-    "libs/recastnavigation/DebugUtils/Source/RecastDebugDraw.cpp",
-    "libs/recastnavigation/DebugUtils/Source/RecastDump.cpp",
+    "DebugUtils/Source/DebugDraw.cpp",
+    "DebugUtils/Source/DetourDebugDraw.cpp",
+    "DebugUtils/Source/RecastDebugDraw.cpp",
+    "DebugUtils/Source/RecastDump.cpp",
 };
 
 /// The zrecast C boundary. One translation unit per concern — deliberately not
@@ -82,99 +82,78 @@ const zrecast_ffi_sources = [_][]const u8{
 
 /// The upstream include directories the library compiles against.
 const upstream_includes = [_][]const u8{
-    "libs/recastnavigation/Recast/Include",
-    "libs/recastnavigation/Detour/Include",
-    "libs/recastnavigation/DetourTileCache/Include",
-    "libs/recastnavigation/DetourCrowd/Include",
-    "libs/recastnavigation/DebugUtils/Include",
+    "Recast/Include",
+    "Detour/Include",
+    "DetourTileCache/Include",
+    "DetourCrowd/Include",
+    "DebugUtils/Include",
 };
 
-/// How the C++ was built. Every ABI- or behaviour-affecting option is mirrored
-/// into the `zrecast_options` module, so the wrapper can never disagree with
-/// the library it links.
-const Options = struct {
-    shared: bool,
-    enable_asserts: bool,
-    sanitize_c: bool,
+/// How the tests build the C++. What ships has Recast's and Detour's internal
+/// asserts in Debug and nowhere else, and no sanitizer: Zig's calls into a
+/// runtime linked only into a compilation that is itself sanitized.
+const Variant = struct {
+    asserts: bool,
+    sanitize: std.zig.SanitizeC = .off,
+
+    fn shipped(optimize: std.lang.Optimize) Variant {
+        return .{ .asserts = optimize == .debug };
+    }
 };
 
-/// What a project that depends on zrecast builds: the `zrecast` C library
-/// (vendored Recast and Detour plus the FFI layer in ffi/) and the `zrecast`
-/// module over it.
+/// What a project that depends on zrecast builds: the static `zrecast` library
+/// (Recast and Detour at the pinned commit plus the FFI layer in ffi/) and the
+/// `zrecast` module over it.
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const options: Options = .{
-        .shared = b.option(bool, "shared", "Build the C library as a shared object") orelse false,
-        .enable_asserts = b.option(bool, "enable_asserts", "Keep Recast's and Detour's internal asserts (defaults to on in Debug)") orelse (optimize == .debug),
-        // Off by default, and deliberately NOT tied to `optimize`: Zig's C
-        // sanitizer emits calls into a runtime linked only into a compilation
-        // that is itself sanitized, so defaulting it on in Debug hands a
-        // consumer who forgot to forward `optimize` a link failure naming a
-        // __ubsan symbol.
-        .sanitize_c = b.option(bool, "sanitize_c", "Compile the C++ with Zig's undefined-behaviour sanitizer") orelse false,
-    };
-
-    //=====================================================================
-    // The C library: vendored Recast + Detour, plus the zrecast FFI layer.
-    //=====================================================================
-
-    const lib = b.addLibrary(.{
-        .name = "zrecast",
-        .linkage = if (options.shared) .dynamic else .static,
-        .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
-    });
-    if (target.result.abi != .msvc) lib.root_module.link_libcpp = true;
-    for (upstream_includes) |path| lib.root_module.addIncludePath(b.path(path));
-    lib.root_module.addIncludePath(b.path("ffi"));
-
-    if (options.shared) {
-        // Not just an MSVC concern: on ELF and Mach-O these switch ZRC_API to
-        // an explicit default-visibility attribute, which is what keeps the
-        // export list down to zrecast's own entry points once the sources are
-        // compiled with -fvisibility=hidden.
-        lib.root_module.addCMacro("ZRECAST_SHARED", "");
-        lib.root_module.addCMacro("ZRECAST_BUILD", "");
-    }
-
-    const upstream_flags = compileFlags(b, target, false, options.enable_asserts);
-    for ([_][]const []const u8{ &recast_sources, &detour_sources, &detour_tile_cache_sources, &detour_crowd_sources, &debug_utils_sources }) |files| {
-        lib.root_module.addCSourceFiles(.{ .files = files, .flags = upstream_flags });
-    }
-    lib.root_module.addCSourceFiles(.{ .files = &zrecast_ffi_sources, .flags = compileFlags(b, target, true, options.enable_asserts) });
-    lib.root_module.sanitize_c = if (options.sanitize_c) .full else .off;
-
-    // Consumers get the public header without reaching into the source tree.
-    lib.installHeader(b.path("ffi/zrecast.h"), "zrecast.h");
+    const lib = library(b, target, optimize, .shipped(optimize));
     // Registered unconditionally: `std.Build.Dependency.artifact` scans the
     // dependency's install step, so an artifact not installed here is one
     // `dep.artifact("zrecast")` cannot find.
     b.installArtifact(lib);
 
-    //=====================================================================
     // The Zig module. No include path: the wrapper hand-writes its externs
     // rather than translating the header, so nothing Zig-side compiles C.
-    //=====================================================================
-
     const module = b.addModule("zrecast", .{
         .root_source_file = b.path("src/zrecast.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{
-            .{ .name = "zrecast_options", .module = optionsModule(b, options) },
-            .{ .name = "aegis", .module = b.dependency("aegis", .{ .target = target, .optimize = optimize }).module("aegis") },
-        },
+        .imports = moduleImports(b, target, optimize),
     });
     module.linkLibrary(lib);
 }
 
-/// `cxxFlags`, then NDEBUG exactly as `enable_asserts` says. Zig defines
+/// The C library: upstream's translation units, plus the zrecast FFI layer.
+fn library(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, variant: Variant) *std.Build.Step.Compile {
+    const upstream = b.dependency("recastnavigation", .{});
+    const lib = b.addLibrary(.{
+        .name = "zrecast",
+        .linkage = .static,
+        .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true, .sanitize_c = variant.sanitize }),
+    });
+    if (target.result.abi != .msvc) lib.root_module.link_libcpp = true;
+    for (upstream_includes) |path| lib.root_module.addIncludePath(upstream.path(path));
+    lib.root_module.addIncludePath(b.path("ffi"));
+
+    const upstream_flags = compileFlags(b, target, false, variant.asserts);
+    for ([_][]const []const u8{ &recast_sources, &detour_sources, &detour_tile_cache_sources, &detour_crowd_sources, &debug_utils_sources }) |files| {
+        lib.root_module.addCSourceFiles(.{ .root = upstream.path(""), .files = files, .flags = upstream_flags });
+    }
+    lib.root_module.addCSourceFiles(.{ .files = &zrecast_ffi_sources, .flags = compileFlags(b, target, true, variant.asserts) });
+
+    // Consumers get the public header without reaching into the source tree.
+    lib.installHeader(b.path("ffi/zrecast.h"), "zrecast.h");
+    return lib;
+}
+
+/// `cxxFlags`, then NDEBUG exactly as `asserts` says. Zig defines
 /// NDEBUG for C by itself in ReleaseFast and ReleaseSmall, so keeping the
 /// asserts there takes an explicit -UNDEBUG, which follows Zig's own flags.
-fn compileFlags(b: *std.Build, target: std.Build.ResolvedTarget, own: bool, enable_asserts: bool) []const []const u8 {
-    const asserts: []const []const u8 = &.{if (enable_asserts) "-UNDEBUG" else "-DNDEBUG"};
-    return std.mem.concat(b.allocator, []const u8, &.{ cxxFlags(target, own), asserts }) catch @panic("out of memory");
+fn compileFlags(b: *std.Build, target: std.Build.ResolvedTarget, own: bool, asserts: bool) []const []const u8 {
+    const ndebug: []const []const u8 = &.{if (asserts) "-UNDEBUG" else "-DNDEBUG"};
+    return std.mem.concat(b.allocator, []const u8, &.{ cxxFlags(target, own), ndebug }) catch @panic("out of memory");
 }
 
 /// The C++ flags, for upstream's translation units or for the package's own,
@@ -182,7 +161,7 @@ fn compileFlags(b: *std.Build, target: std.Build.ResolvedTarget, own: bool, enab
 /// operation on every target, and the MSVC ABI keeps exceptions and RTTI,
 /// whose Clang switches break its standard library headers; docs/design.md,
 /// Build hygiene and Cook determinism, has the reasons. No -fno-access-control
-/// and no blanket -fno-sanitize=undefined (the `sanitize_c` option decides).
+/// and no blanket -fno-sanitize=undefined (`Variant.sanitize` decides).
 fn cxxFlags(target: std.Build.ResolvedTarget, own: bool) []const []const u8 {
     const msvc = target.result.abi == .msvc;
     if (msvc and own) return &.{ "-std=c++17", "-ffp-contract=off", "-Wall", "-Wextra" };
@@ -192,15 +171,17 @@ fn cxxFlags(target: std.Build.ResolvedTarget, own: bool) []const []const u8 {
     return &common;
 }
 
-/// How the C++ was built, plus the package version, as the `zrecast_options`
-/// module. The version's one home is build.zig.zon; the ZRC_VERSION_* macros
-/// in ffi/zrecast.h restate it for C consumers, and the version test compares
-/// the two so they cannot drift.
-fn optionsModule(b: *std.Build, options: Options) *std.Build.Module {
-    const step = b.addOptions();
-    inline for (@typeInfo(Options).@"struct".field_names) |name| step.addOption(bool, name, @field(options, name));
-    step.addOption([]const u8, "package_version", @import("build.zig.zon").version);
-    return step.createModule();
+/// What `src/` imports: aegis, and `zrecast_options`, which carries the
+/// package version. Its one home is build.zig.zon; the ZRC_VERSION_* macros in
+/// ffi/zrecast.h restate it for C consumers, and the version test compares the
+/// two so they cannot drift.
+fn moduleImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) []const std.Build.Module.Import {
+    const options = b.addOptions();
+    options.addOption([]const u8, "package_version", @import("build.zig.zon").version);
+    return b.allocator.dupe(std.Build.Module.Import, &.{
+        .{ .name = "zrecast_options", .module = options.createModule() },
+        .{ .name = "aegis", .module = b.dependency("aegis", .{ .target = target, .optimize = optimize }).module("aegis") },
+    }) catch @panic("OOM");
 }
 
 /// zrecast's development: its tests, examples and checks, under preflight's
@@ -215,7 +196,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     const p = package.builder;
 
     const test_step = b.step("test", "Run the zrecast tests");
-    const check_step = b.step("check", "Compile the zrecast tests, examples and build configurations without running them");
+    const check_step = b.step("check", "Compile the zrecast tests, examples and library variants without running them");
     const filters: []const []const u8 = if (b.option([]const u8, "test-filter", "Select tests by name")) |filter| b.allocator.dupe([]const u8, &.{filter}) catch @panic("OOM") else &.{};
 
     //=====================================================================
@@ -226,15 +207,20 @@ pub fn dev(b: *std.Build, tools: type) void {
     // tested.
     //=====================================================================
 
-    const asserts_default = optimize == .debug;
-    const arms = [_]struct { name: []const u8, options: Options }{
-        .{ .name = "zrecast-tests-ubsan", .options = .{ .shared = false, .enable_asserts = asserts_default, .sanitize_c = true } },
-        .{ .name = "zrecast-tests", .options = .{ .shared = false, .enable_asserts = asserts_default, .sanitize_c = false } },
-        .{ .name = "zrecast-tests-asserts-flipped", .options = .{ .shared = false, .enable_asserts = !asserts_default, .sanitize_c = false } },
+    const asserts = Variant.shipped(optimize).asserts;
+    const arms = [_]struct { name: []const u8, variant: Variant, fuzzed: bool = false }{
+        .{ .name = "zrecast-tests-ubsan", .variant = .{ .asserts = asserts, .sanitize = .full }, .fuzzed = true },
+        .{ .name = "zrecast-tests", .variant = .shipped(optimize) },
+        .{ .name = "zrecast-tests-asserts-flipped", .variant = .{ .asserts = !asserts } },
     };
+    // The one binary the hardened tier fuzzes: Zig keeps a fuzz test's corpus
+    // by its name, so the same properties in three binaries contend for one.
+    const ubsan_step = b.step("test-ubsan", "Run the zrecast tests against the sanitized C++ alone");
     for (arms) |arm| {
-        const tests = suite(b, p, target, optimize, arm.name, arm.options, filters);
-        test_step.dependOn(&b.addRunArtifact(tests).step);
+        const tests = suite(b, p, target, optimize, arm.name, arm.variant, filters);
+        const run = b.addRunArtifact(tests);
+        test_step.dependOn(&run.step);
+        if (arm.fuzzed) ubsan_step.dependOn(&run.step);
         check_step.dependOn(&tests.step);
     }
 
@@ -244,27 +230,21 @@ pub fn dev(b: *std.Build, tools: type) void {
     // Twice: as a consumer links it, and under the sanitizer with the library
     // the sanitized suite arm builds, since some of the boundary's paths only C
     // reaches.
-    const library = package.artifact("zrecast");
-    for ([_]struct { name: []const u8, sanitize_c: bool }{
-        .{ .name = "zrecast-c-smoke", .sanitize_c = false },
-        .{ .name = "zrecast-c-smoke-ubsan", .sanitize_c = true },
-    }) |arm| {
-        const options: Options = .{ .shared = false, .enable_asserts = asserts_default, .sanitize_c = arm.sanitize_c };
-        const linked = if (arm.sanitize_c) b.dependency("zrecast", .{
-            .target = target,
-            .optimize = optimize,
-            .enable_asserts = options.enable_asserts,
-            .sanitize_c = options.sanitize_c,
-        }).artifact("zrecast") else library;
+    const smokes = [_]struct { name: []const u8, variant: Variant }{
+        .{ .name = "zrecast-c-smoke", .variant = .shipped(optimize) },
+        .{ .name = "zrecast-c-smoke-ubsan", .variant = .{ .asserts = asserts, .sanitize = .full } },
+    };
+    for (smokes) |arm| {
+        const linked = if (arm.variant.sanitize == .off) package.artifact("zrecast") else library(p, target, optimize, arm.variant);
         const c_smoke = b.addExecutable(.{
             .name = arm.name,
             .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
         });
-        c_smoke.root_module.sanitize_c = if (arm.sanitize_c) .full else .off;
+        c_smoke.root_module.sanitize_c = arm.variant.sanitize;
         c_smoke.root_module.addIncludePath(p.path("tests"));
         c_smoke.root_module.addCSourceFile(.{ .file = p.path("tests/c_smoke.c"), .flags = &.{ "-std=c11", "-Wall", "-Wextra" } });
         c_smoke.root_module.linkLibrary(linked);
-        c_smoke.root_module.linkLibrary(fixtureLibrary(b, p, target, optimize, options, linked));
+        c_smoke.root_module.linkLibrary(fixtureLibrary(b, p, target, optimize, arm.variant, linked));
         test_step.dependOn(&b.addRunArtifact(c_smoke).step);
         check_step.dependOn(&c_smoke.step);
     }
@@ -295,23 +275,10 @@ pub fn dev(b: *std.Build, tools: type) void {
         check_step.dependOn(&foreign_free.step);
     }
 
-    // The configurations no arm above links: the shared library, which is
-    // what proves the export list, and the asserts flipped under the
-    // sanitizer.
-    for ([_]Options{
-        .{ .shared = true, .enable_asserts = asserts_default, .sanitize_c = false },
-        .{ .shared = false, .enable_asserts = !asserts_default, .sanitize_c = true },
-    }) |options| {
-        const variant = b.dependency("zrecast", .{
-            .target = target,
-            .optimize = optimize,
-            .shared = options.shared,
-            .enable_asserts = options.enable_asserts,
-            .sanitize_c = options.sanitize_c,
-        }).artifact("zrecast");
-        test_step.dependOn(&variant.step);
-        check_step.dependOn(&variant.step);
-    }
+    // The variant no arm above links: the asserts flipped under the sanitizer.
+    const flipped = library(p, target, optimize, .{ .asserts = !asserts, .sanitize = .full });
+    test_step.dependOn(&flipped.step);
+    check_step.dependOn(&flipped.step);
 
     //=====================================================================
     // Examples, built AND run against the module a consumer gets.
@@ -348,27 +315,13 @@ pub fn dev(b: *std.Build, tools: type) void {
     // `--summary AREA`, ...), through the program check-coverage runs.
     const coverage_check = preflight.addCheck(b, p, "check-coverage", "ci/coverage.zig");
     withAegis(p, coverage_check);
+    const upstream = b.addOptions();
+    upstream.addOptionPathDirectory("path", p.dependency("recastnavigation", .{}).path(""));
+    coverage_check.root_module.addOptions("upstream", upstream);
     const coverage = b.addRunArtifact(coverage_check);
     coverage.setCwd(p.path("."));
     coverage.addPassthruArgs();
     b.step("coverage", "Run ci/coverage.zig in the mode given after --").dependOn(&coverage.step);
-
-    // libs/recastnavigation against upstream at the pinned commit, which the
-    // manifest fetches as a dev dependency.
-    const vendor = b.addExecutable(.{
-        .name = "zrecast-vendor",
-        .root_module = b.createModule(.{ .root_source_file = p.path("ci/vendor.zig"), .target = b.graph.host, .optimize = .debug }),
-    });
-    withAegis(p, vendor);
-    const verify = b.addRunArtifact(vendor);
-    verify.addDirectoryArg2(p.path("libs/recastnavigation"), .{});
-    verify.addDirectoryArg2(b.dependency("recastnavigation", .{}).path("."), .{});
-    verify.addFileArg(p.path("build.zig.zon"));
-    verify.addFileArg(p.path("docs/design.md"));
-    const vendor_tests = b.addTest(.{ .root_module = vendor.root_module });
-    verify.step.dependOn(&b.addRunArtifact(vendor_tests).step);
-    const vendor_step = b.step("check-vendor", "Prove libs/recastnavigation is upstream at the pinned commit");
-    vendor_step.dependOn(&verify.step);
 
     // Outside the gate, each a rebuild per input: the mutation probes, and
     // the cook digests across targets. Their own tests run with the suite.
@@ -378,35 +331,33 @@ pub fn dev(b: *std.Build, tools: type) void {
     for (determinism_targets) |entry| {
         const resolved = b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = entry.triple }) catch @panic("a determinism target does not parse"));
         determinism.addArgs(&.{ entry.triple, entry.group, entry.runner });
-        determinism.addArtifactArg2(suite(b, p, resolved, .debug, b.fmt("zrecast-tests-{s}", .{entry.triple}), .{ .shared = false, .enable_asserts = true, .sanitize_c = false }, &.{}), .{});
+        determinism.addArtifactArg2(suite(b, p, resolved, .debug, b.fmt("zrecast-tests-{s}", .{entry.triple}), .{ .asserts = true }, &.{}), .{});
     }
 
     // The hardened tier fuzzes the properties in src/integration_test.zig,
-    // which live in the test step; zrecast runs no threads of its own.
+    // in the sanitized arm alone (`test-ubsan`); zrecast runs no threads of its own.
     preflight.addCi(b, p, .{
         .tests = test_step,
-        .hardened = .{},
+        .hardened = .{ .fuzz_step = "test-ubsan" },
         // Each binding against the same Detour work written in C++.
         .bench = .{
             .programs = &.{.{ .name = "zrecast-bench", .source = "bench/binding.zig" }},
-            .imports = benchImports,
+            .imports = preflight.Bench.importsFrom(benchImports),
             .target = target,
             .optimize = optimize,
         },
     });
-    // The build a consumer gets: the module, the library and aegis, fetching
-    // nothing.
+    // The build a consumer gets, fetching nothing.
     preflight.addConsumerCheck(b, p, .{
         .package = "zrecast",
         .program = p.path("ci/consumer.zig"),
-        .packages = &.{p.dependency("aegis", .{})},
     });
 }
 
 /// What the bench imports, in the mode it builds in: an imported module keeps
 /// its own mode, so a ReleaseFast bench over a Debug zrecast would time the
 /// Debug one. `baseline` is the bench's C++ twin, bench/baseline.cpp, compiled
-/// against the vendored headers with the library's flags and linked to the
+/// against upstream's headers with the library's flags and linked to the
 /// same library.
 fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) []const std.Build.Module.Import {
     const package = b.dependency("zrecast", .{ .target = target, .optimize = optimize });
@@ -418,8 +369,8 @@ fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
         .link_libc = true,
     });
     if (target.result.abi != .msvc) baseline.link_libcpp = true;
-    for (upstream_includes) |path| baseline.addIncludePath(p.path(path));
-    baseline.addCSourceFile(.{ .file = p.path("bench/baseline.cpp"), .flags = compileFlags(b, target, true, optimize == .debug) });
+    for (upstream_includes) |path| baseline.addIncludePath(p.dependency("recastnavigation", .{}).path(path));
+    baseline.addCSourceFile(.{ .file = p.path("bench/baseline.cpp"), .flags = compileFlags(b, target, true, Variant.shipped(optimize).asserts) });
     baseline.linkLibrary(package.artifact("zrecast"));
     // Its polygon references are the binding's type, the same four bytes.
     baseline.addImport("zrecast", package.module("zrecast"));
@@ -429,14 +380,9 @@ fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
     }) catch @panic("OOM");
 }
 
-/// The suite, against the package's library built with `options`.
-fn suite(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, name: []const u8, options: Options, filters: []const []const u8) *std.Build.Step.Compile {
-    const library = b.dependency("zrecast", .{
-        .target = target,
-        .optimize = optimize,
-        .enable_asserts = options.enable_asserts,
-        .sanitize_c = options.sanitize_c,
-    }).artifact("zrecast");
+/// The suite, against the package's library built as `variant`.
+fn suite(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, name: []const u8, variant: Variant, filters: []const []const u8) *std.Build.Step.Compile {
+    const lib = library(p, target, optimize, variant);
     const tests = b.addTest(.{
         .name = name,
         .filters = filters,
@@ -444,22 +390,23 @@ fn suite(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, optimiz
             .root_source_file = p.path("src/zrecast.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{
-                .{ .name = "zrecast_options", .module = optionsModule(b, options) },
-                .{ .name = "aegis", .module = p.dependency("aegis", .{ .target = target, .optimize = optimize }).module("aegis") },
-                .{ .name = "shakedown", .module = b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown") },
-            },
+            .imports = moduleImports(p, target, optimize),
         }),
     });
-    tests.root_module.linkLibrary(library);
-    tests.root_module.linkLibrary(fixtureLibrary(b, p, target, optimize, options, library));
+    tests.root_module.addImport("shakedown", b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown"));
+    // Whether this arm's C++ keeps its asserts, which the library must report.
+    const built = b.addOptions();
+    built.addOption(bool, "asserts", variant.asserts);
+    tests.root_module.addOptions("zrecast_variant", built);
+    tests.root_module.linkLibrary(lib);
+    tests.root_module.linkLibrary(fixtureLibrary(b, p, target, optimize, variant, lib));
     // The surface check reads the header translated as `zrecast_h`, on the
     // test module alone, never on the shipped one.
     const header = b.addTranslateC(.{ .root_source_file = p.path("ffi/zrecast.h"), .target = target, .optimize = optimize, .link_libc = true });
     tests.root_module.addImport("zrecast_h", header.createModule());
     // The sanitized C++ calls into the sanitizer's runtime, which Zig
     // bundles by itself only into a Debug compilation.
-    tests.bundle_ubsan_rt = options.sanitize_c;
+    tests.bundle_ubsan_rt = variant.sanitize == .full;
     return tests;
 }
 
@@ -467,7 +414,7 @@ fn suite(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, optimiz
 /// (tests/fixture.cpp), and tests/reference.cpp, which restates upstream's
 /// inline vector and scalar math so the Zig ports can be compared against it
 /// bit for bit. Built as the arm's library is built.
-fn fixtureLibrary(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, options: Options, library: *std.Build.Step.Compile) *std.Build.Step.Compile {
+fn fixtureLibrary(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, variant: Variant, linked: *std.Build.Step.Compile) *std.Build.Step.Compile {
     const fixture = b.addLibrary(.{
         .name = "zrecast-fixture",
         .linkage = .static,
@@ -475,11 +422,11 @@ fn fixtureLibrary(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget
     });
     if (target.result.abi != .msvc) fixture.root_module.link_libcpp = true;
     fixture.root_module.addIncludePath(p.path("tests"));
-    fixture.root_module.addIncludePath(p.path("libs/recastnavigation/Recast/Include"));
-    fixture.root_module.addIncludePath(p.path("libs/recastnavigation/Detour/Include"));
-    fixture.root_module.addCSourceFiles(.{ .root = p.path("."), .files = &.{ "tests/fixture.cpp", "tests/reference.cpp" }, .flags = compileFlags(b, target, true, options.enable_asserts) });
-    fixture.root_module.sanitize_c = if (options.sanitize_c) .full else .off;
-    fixture.root_module.linkLibrary(library);
+    fixture.root_module.addIncludePath(p.dependency("recastnavigation", .{}).path("Recast/Include"));
+    fixture.root_module.addIncludePath(p.dependency("recastnavigation", .{}).path("Detour/Include"));
+    fixture.root_module.addCSourceFiles(.{ .root = p.path("."), .files = &.{ "tests/fixture.cpp", "tests/reference.cpp" }, .flags = compileFlags(b, target, true, variant.asserts) });
+    fixture.root_module.sanitize_c = variant.sanitize;
+    fixture.root_module.linkLibrary(linked);
     return fixture;
 }
 

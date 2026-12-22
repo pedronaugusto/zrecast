@@ -1,0 +1,7 @@
+{
+  "seams": [
+    { "file": "src/c.zig", "rules": ["P007"], "reason": "the C boundary: every extern ffi/zrecast.h declares, each held to the header at compile time by src/abi_test.zig" },
+    { "file": "src/flat.zig", "rules": ["P007"], "reason": "the pointers and sizes the C boundary states become slices, and packed vertices their scalars, here and nowhere else" },
+    { "file": "src/memory.zig", "rules": ["P007"], "reason": "the allocator bridge: a header ahead of each block, which gives a free the length Zig's allocator needs" }
+  ]
+}
