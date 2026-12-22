@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Let a tile cache whose init ran out of memory be destroyed
+
+dtTileCache::init copies the parameters, maxTiles among them, before it
+allocates anything, and clears the tile array only after the allocation that
+follows it. ~dtTileCache walks maxTiles tiles. After an init that reports
+DT_OUT_OF_MEMORY the walk is over a null array, or over one whose flags and
+data are whatever the heap held, which it then frees.
+
+The array is cleared as soon as it exists, and the destructor walks it only
+when it does.
+
+Evidence: zrecast's src/integration_test.zig, "a tile cache that runs out of
+memory reports it and leaks nothing", refuses each allocation in turn;
+upstream crashes, destroying tiles it never allocated (measured, 2026-12-22).
+---
+ DetourTileCache/Source/DetourTileCache.cpp | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/DetourTileCache/Source/DetourTileCache.cpp b/DetourTileCache/Source/DetourTileCache.cpp
+index 6f97ab5..83d9a43 100644
+--- a/DetourTileCache/Source/DetourTileCache.cpp
++++ b/DetourTileCache/Source/DetourTileCache.cpp
+@@ -82,7 +82,8 @@ dtTileCache::dtTileCache() :
+ 	
+ dtTileCache::~dtTileCache()
+ {
+-	for (int i = 0; i < m_params.maxTiles; ++i)
++	// An init that ran out of memory leaves no tiles.
++	for (int i = 0; m_tiles && i < m_params.maxTiles; ++i)
+ 	{
+ 		if (m_tiles[i].flags & DT_COMPRESSEDTILE_FREE_DATA)
+ 		{
+@@ -147,10 +148,10 @@ dtStatus dtTileCache::init(const dtTileCacheParams* params,
+ 	m_tiles = (dtCompressedTile*)dtAlloc(sizeof(dtCompressedTile)*m_params.maxTiles, DT_ALLOC_PERM);
+ 	if (!m_tiles)
+ 		return DT_FAILURE | DT_OUT_OF_MEMORY;
++	memset(m_tiles, 0, sizeof(dtCompressedTile)*m_params.maxTiles);
+ 	m_posLookup = (dtCompressedTile**)dtAlloc(sizeof(dtCompressedTile*)*m_tileLutSize, DT_ALLOC_PERM);
+ 	if (!m_posLookup)
+ 		return DT_FAILURE | DT_OUT_OF_MEMORY;
+-	memset(m_tiles, 0, sizeof(dtCompressedTile)*m_params.maxTiles);
+ 	memset(m_posLookup, 0, sizeof(dtCompressedTile*)*m_tileLutSize);
+ 	m_nextFreeTile = 0;
+ 	for (int i = m_params.maxTiles-1; i >= 0; --i)

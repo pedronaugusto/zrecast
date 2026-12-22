@@ -370,6 +370,9 @@ not express, so a port has the reason and not only the diff.
   same short limit cut open the contour of any layer narrower than five cells
   and of any region that winds; every contour now closes, so a tile cache can
   give such a tile more ground than it did.
+- `TileCache.init` survives running out of memory. The cache upstream had
+  half made was destroyed through a null or uncleared tile array; it now
+  reports `error.OutOfMemory` and gives everything back.
 
 ## [0.1.1] - 2026-09-04
 

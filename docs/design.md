@@ -693,6 +693,7 @@ patched; it is in [Known upstream behaviour](#known-upstream-behaviour).
 |---|---|
 | `0001` | `dtNavMeshDataSwapEndian` left an off-mesh connection's `userId` in the byte order it was in (`DetourNavMeshBuilder.cpp:794-798`), so a converted image loaded on the other machine with every id reversed, and converting there and back hid it. |
 | `0002` | `walkContour` stopped after width × height steps (`DetourTileCacheBuilder.cpp:488`) of a walk that takes up to four a cell, which cut open the contour of any layer narrower than five cells and of any region that winds; one cell gave no vertex at all, and `simplifyContour` took a remainder by that count (`:572`), an integer division by zero that a layer's bytes could ask for. |
+| `0003` | `~dtTileCache` walks `maxTiles` tiles, which `init` sets before it allocates anything and clears only after a later allocation (`DetourTileCache.cpp:91`, `:128-148`), so a cache whose `init` ran out of memory was destroyed through a null array or one never cleared. |
 
 ### Compile-time configuration
 

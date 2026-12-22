@@ -7652,6 +7652,46 @@ pub const OwnedArc = struct {
     }
 };
 
+/// Runs `attempt` once for each allocation it makes, with that one and every
+/// one after it refused, then once with none refused. A refusal must come back
+/// as `error.OutOfMemory` with every byte given back. Returns the number of
+/// allocations refused.
+fn refuseEach(context: anytype, attempt: fn (@TypeOf(context)) anyerror!void) !usize {
+    const gpa = std.testing.allocator;
+    defer zrecast.setAllocator(gpa);
+    var index: usize = 0;
+    while (true) : (index += 1) {
+        var failing: std.testing.FailingAllocator = .init(gpa, .{ .fail_index = index });
+        zrecast.setAllocator(failing.allocator());
+        const result = attempt(context);
+        zrecast.setAllocator(gpa);
+        errdefer std.debug.print("allocation {d} refused\n", .{index});
+        if (failing.has_induced_failure) {
+            try std.testing.expectError(error.OutOfMemory, result);
+        } else {
+            try result;
+        }
+        try std.testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
+        if (!failing.has_induced_failure) return index;
+    }
+}
+
+test "a tile cache that runs out of memory reports it and leaks nothing" {
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+
+    const refused = try refuseEach({}, struct {
+        fn attempt(_: void) anyerror!void {
+            var failure: zrecast.Failure = .{};
+            var codec = StoreCodec.compressor();
+            const cache = try zrecast.TileCache.init(openParams(8, 8, 4), &codec, null, .{}, &failure);
+            cache.deinit();
+        }
+    }.attempt);
+    // The handle, upstream's object, the obstacles, the tile table and the tiles.
+    try std.testing.expect(refused >= 5);
+}
+
 test "a failure at any allocation zrecast owns is reported and leaks nothing" {
     var failure: zrecast.Failure = .{};
     // An allocation-failure sweep: the arc runs once per allocation, refusing
