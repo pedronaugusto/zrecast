@@ -5,6 +5,8 @@
   "test_roots": ["src/zrecast.zig"],
   "test_dependencies": ["shakedown", "zrecast_h", "zrecast_variant"],
   "shipped": {
+    "docs": "the design record: README.md links it, and comments in the sources and the header cite it by name",
+    "examples": "the example README.md shows and links",
     "ffi": "the C boundary: the library compiles its translation units, and the installed header is ffi/zrecast.h",
     "patches": "the defect fixes the build applies to recastnavigation before it compiles it"
   },

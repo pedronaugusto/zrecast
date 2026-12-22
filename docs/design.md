@@ -514,7 +514,7 @@ signature-deep; each enumerator with its C constant; each mirrored constant
 `x` with `ZRC_X`. A declaration it does not know how to compare is a compile
 error, and the reverse sweep requires every function the header declares to be
 bound. Each comparison is shown to name a planted drift. It also counts the two
-caller shapes Zig 0.16.0 was measured to miscompile in zmeshopt, and the
+caller shapes Zig 0.16.0 was measured to miscompile, and the
 boundary has neither.
 
 `zrcAbiLayout()` reports what the C++ actually compiled to, and a test asserts

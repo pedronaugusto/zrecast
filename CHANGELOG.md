@@ -315,7 +315,7 @@ not express, so a port has the reason and not only the diff.
   behaviour and how the package is tested, folding in BINDING.md, UPSTREAM.md
   and the six files under `docs/`.
 
-- Comments are held to the family's caps, six lines above a declaration
+- Comments are held to a cap, six lines above a declaration
   and fourteen for a file or section header, with a stated cap of sixteen
   for a doc block in `ffi/zrecast.h`, which holds the C contract only.
   Rationale that lived in comments is in `docs/design.md`, whose record of
@@ -468,5 +468,5 @@ steering layer, the crowd, and the tile cache — with:
 - A mutation-probe suite, each probe breaking one invariant and naming the
   test that must notice; a consumer package (`tests/consumer/`) driving the
   module and the installed C artifact the way a downstream `b.dependency`
-  does; examples that are built AND run; generated README numbers; and the
-  family CI matrix.
+  does; examples that are built AND run; generated README numbers; and a
+  CI matrix over five targets.
