@@ -702,6 +702,7 @@ patched; it is in [Known upstream behaviour](#known-upstream-behaviour).
 | `0008` | `updateSlicedFindPath` failed with a bare `DT_FAILURE` when a polygon went away (`DetourNavMeshQuery.cpp:1288`, `:1324`, `:1348`), the value `dtPathQueue::getRequestStatus` gives for a request it does not know (`DetourPathQueue.cpp:178`), so a failed request read as one never made. |
 | `0009` | `dtTileCache::update` built a queued tile by its reference even when it had been removed since (`DetourTileCache.cpp:589`), so a correct call reported an invalid parameter. |
 | `0010` | `removeVertex` handed an outline of one or two corners to `triangulate` (`DetourTileCacheBuilder.cpp:1209`, `:1286`), which reads three and so took an index it had never written; the property over compressed layers found it. Two arrays beside it held fewer values than are written to them (`:1447`, `:1637`), by reading: no layer that overruns them was found. |
+| `0011` | `addUniqueLast` appended to a region's sixteen neighbours with no test of the count (`DetourTileCacheBuilder.cpp:116`, `:156`), so a region touching a seventeenth wrote over its own count and id and then the next region; ground along a railing is enough. |
 
 ### Compile-time configuration
 

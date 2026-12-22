@@ -1,0 +1,168 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Keep every neighbour of a monotone region
+
+dtBuildTileCacheRegions keeps sixteen neighbours for each region, and
+addUniqueLast appends to them with no test of the count. The seventeenth is
+written over the count itself, the next over the region's id, and then over
+the region after it. One long region above seventeen short ones is enough,
+which is what a strip of ground along a railing is.
+
+The neighbours are now counted, given room, and recorded in the same order, so
+a layer that fitted has the regions it had.
+
+Evidence: zrecast's src/integration_test.zig, "a region has as many
+neighbours as touch it", traces a comb of 20 teeth and one of 128.
+---
+ .../Source/DetourTileCacheBuilder.cpp         | 96 ++++++++++++-------
+ 1 file changed, 59 insertions(+), 37 deletions(-)
+
+diff --git a/DetourTileCache/Source/DetourTileCacheBuilder.cpp b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+index ba0fd63..631f0b4 100644
+--- a/DetourTileCache/Source/DetourTileCacheBuilder.cpp
++++ b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+@@ -113,13 +113,12 @@ struct dtLayerSweepSpan
+ 	unsigned char nei;	// neighbour id
+ };
+ 
+-static const int DT_LAYER_MAX_NEIS = 16;
+-
+ struct dtLayerMonotoneRegion
+ {
+ 	int area;
+-	unsigned char neis[DT_LAYER_MAX_NEIS];
+-	unsigned char nneis;
++	unsigned char* neis;	// Null while the neighbours are being counted.
++	int nneis;
++	unsigned char lastNei;
+ 	unsigned char regId;
+ 	unsigned char areaId;
+ };
+@@ -149,12 +148,13 @@ inline bool overlapRangeExl(const unsigned short amin, const unsigned short amax
+ 	return (amin >= bmax || amax <= bmin) ? false : true;
+ }
+ 
+-static void addUniqueLast(unsigned char* a, unsigned char& an, unsigned char v)
++static void addUniqueLast(dtLayerMonotoneRegion& reg, unsigned char v)
+ {
+-	const int n = (int)an;
+-	if (n > 0 && a[n-1] == v) return;
+-	a[an] = v;
+-	an++;
++	if (reg.nneis > 0 && reg.lastNei == v) return;
++	if (reg.neis)
++		reg.neis[reg.nneis] = v;
++	reg.lastNei = v;
++	reg.nneis++;
+ }
+ 
+ inline bool isConnected(const dtTileCacheLayer& layer,
+@@ -165,6 +165,30 @@ inline bool isConnected(const dtTileCacheLayer& layer,
+ 	return true;
+ }
+ 
++static void findRegionNeighbours(const dtTileCacheLayer& layer, dtLayerMonotoneRegion* regs, const int walkableClimb)
++{
++	const int w = (int)layer.header->width;
++	const int h = (int)layer.header->height;
++	
++	for (int y = 1; y < h; ++y)
++	{
++		for (int x = 0; x < w; ++x)
++		{
++			const int idx = x+y*w;
++			const int ymi = x+(y-1)*w;
++			const unsigned char ri = layer.regs[idx];
++			const unsigned char rai = layer.regs[ymi];
++			if (ri == 0xff || rai == 0xff || rai == ri)
++				continue;
++			if (isConnected(layer, idx, ymi, walkableClimb))
++			{
++				addUniqueLast(regs[ri], rai);
++				addUniqueLast(regs[rai], ri);
++			}
++		}
++	}
++}
++
+ static bool canMerge(unsigned char oldRegId, unsigned char newRegId, const dtLayerMonotoneRegion* regs, const int nregs)
+ {
+ 	int count = 0;
+@@ -172,8 +196,7 @@ static bool canMerge(unsigned char oldRegId, unsigned char newRegId, const dtLay
+ 	{
+ 		const dtLayerMonotoneRegion& reg = regs[i];
+ 		if (reg.regId != oldRegId) continue;
+-		const int nnei = (int)reg.nneis;
+-		for (int j = 0; j < nnei; ++j)
++		for (int j = 0; j < reg.nneis; ++j)
+ 		{
+ 			if (regs[reg.neis[j]].regId == newRegId)
+ 				count++;
+@@ -300,33 +323,32 @@ dtStatus dtBuildTileCacheRegions(dtTileCacheAlloc* alloc,
+ 	for (int i = 0; i < nregs; ++i)
+ 		regs[i].regId = 0xff;
+ 	
+-	// Find region neighbours.
+-	for (int y = 0; y < h; ++y)
++	for (int i = 0; i < w*h; ++i)
+ 	{
+-		for (int x = 0; x < w; ++x)
+-		{
+-			const int idx = x+y*w;
+-			const unsigned char ri = layer.regs[idx];
+-			if (ri == 0xff)
+-				continue;
+-			
+-			// Update area.
+-			regs[ri].area++;
+-			regs[ri].areaId = layer.areas[idx];
+-			
+-			// Update neighbours
+-			const int ymi = x+(y-1)*w;
+-			if (y > 0 && isConnected(layer, idx, ymi, walkableClimb))
+-			{
+-				const unsigned char rai = layer.regs[ymi];
+-				if (rai != 0xff && rai != ri)
+-				{
+-					addUniqueLast(regs[ri].neis, regs[ri].nneis, rai);
+-					addUniqueLast(regs[rai].neis, regs[rai].nneis, ri);
+-				}
+-			}
+-		}
++		const unsigned char ri = layer.regs[i];
++		if (ri == 0xff)
++			continue;
++		regs[ri].area++;
++		regs[ri].areaId = layer.areas[i];
++	}
++	
++	// Find region neighbours. A region has one for every stretch of another
++	// along it, so they are counted before there is room for them.
++	findRegionNeighbours(layer, regs, walkableClimb);
++	int totalNeis = 0;
++	for (int i = 0; i < nregs; ++i)
++		totalNeis += regs[i].nneis;
++	dtFixedArray<unsigned char> neis(alloc, dtMax(totalNeis, 1));
++	if (!neis)
++		return DT_FAILURE | DT_OUT_OF_MEMORY;
++	totalNeis = 0;
++	for (int i = 0; i < nregs; ++i)
++	{
++		regs[i].neis = &neis[totalNeis];
++		totalNeis += regs[i].nneis;
++		regs[i].nneis = 0;
+ 	}
++	findRegionNeighbours(layer, regs, walkableClimb);
+ 	
+ 	for (int i = 0; i < nregs; ++i)
+ 		regs[i].regId = (unsigned char)i;
+@@ -337,7 +359,7 @@ dtStatus dtBuildTileCacheRegions(dtTileCacheAlloc* alloc,
+ 		
+ 		int merge = -1;
+ 		int mergea = 0;
+-		for (int j = 0; j < (int)reg.nneis; ++j)
++		for (int j = 0; j < reg.nneis; ++j)
+ 		{
+ 			const unsigned char nei = reg.neis[j];
+ 			dtLayerMonotoneRegion& regn = regs[nei];

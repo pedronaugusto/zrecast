@@ -3387,6 +3387,33 @@ test "a layer outside the navmesh's grid is not built into it" {
     }
 }
 
+test "a region has as many neighbours as touch it" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    var codec = StoreCodec.compressor();
+    // A comb: one row of ground, and a tooth below every other cell of it.
+    // Each tooth touches the row once, so all of it is one region.
+    for ([_]u8{ 16, 17, 20, 128 }) |teeth| {
+        const width: u8 = @intCast(2 * @as(u16, teeth) - 1);
+        const bytes = try openLayer(0, 0, width, 2);
+        defer bytes.deinit();
+        const forged = try gpa.dupe(u8, bytes.bytes);
+        defer gpa.free(forged);
+        // StoreCodec stores: heights, areas, connections, a row after a row.
+        const areas = forged[forged.len - 4 * @as(usize, width) ..][0 .. 2 * @as(usize, width)];
+        for (0..width) |x| if (x % 2 == 1) {
+            areas[width + x] = 0;
+        };
+        const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(forged), &failure);
+        defer layer.deinit();
+        try layer.buildRegions(1, &failure);
+        try std.testing.expectEqual(1, try layer.regionCount(&failure));
+        try std.testing.expectEqual(@as(u32, width) + teeth, try tracedArea(layer));
+    }
+}
+
 test "a vertex whose polygons leave no outline is removed without one" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;

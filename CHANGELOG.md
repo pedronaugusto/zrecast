@@ -424,6 +424,9 @@ not express, so a port has the reason and not only the diff.
   or added, not by each later rebuild of its tile.
 - A tile cache layer in which the polygons round a vertex leave no outline no
   longer reads past an array when that vertex is removed.
+- `TileCacheLayer.buildRegions`, and with it every tile cache build, keeps all
+  the neighbours of a region. A region that touched more than sixteen others,
+  as ground along a railing does, wrote past an array.
 
 ## [0.1.1] - 2026-09-04
 
