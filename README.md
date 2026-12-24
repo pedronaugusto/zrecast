@@ -177,7 +177,6 @@ so no third-party meshes are shipped. `bay probe` breaks each invariant in
 <!-- BEGIN GENERATED zig build measurements -->
 | | |
 |---:|---|
-| **0.1.1** | version (one home: `build.zig.zon`) |
 | **389** | C entry points (`ZRC_API` in `ffi/*.h`), each with its Zig extern |
 | **1186** | public Recast/Detour names, each carrying a verdict in `ci/coverage/` |
 | **1041** | of them reachable through the C boundary (`BOUND`) |

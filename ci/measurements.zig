@@ -31,10 +31,8 @@ pub fn main(init: std.process.Init) !u8 {
         try stderr.interface.flush();
         return 1;
     }
-    const manifest = try aegis.own.readFile(io, cwd, "build.zig.zon", a, .fromRaw(1 << 20));
     const ledger = try verdicts(a, io, cwd);
     const rows = [_]Row{
-        .{ .value = version(manifest) orelse return error.NoVersion, .description = "version (one home: `build.zig.zon`)" },
         .{ .value = try a.print("{d}", .{entry_points}), .description = "C entry points (`ZRC_API` in `ffi/*.h`), each with its Zig extern" },
         .{ .value = try a.print("{d}", .{ledger.names}), .description = "public Recast/Detour names, each carrying a verdict in `ci/coverage/`" },
         .{ .value = try a.print("{d}", .{ledger.bound}), .description = "of them reachable through the C boundary (`BOUND`)" },
@@ -50,15 +48,6 @@ pub fn main(init: std.process.Init) !u8 {
     for (rows) |row| try stdout.interface.print("| **{s}** | {s} |\n", .{ row.value, row.description });
     try stdout.interface.flush();
     return 0;
-}
-
-/// The `.version` string of build.zig.zon.
-fn version(manifest: []const u8) ?[]const u8 {
-    const key = ".version = \"";
-    const at = std.mem.find(u8, manifest, key) orelse return null;
-    const start = at + key.len;
-    const end = std.mem.findScalarPos(u8, manifest, start, '"') orelse return null;
-    return manifest[start..end];
 }
 
 const Ledger = struct { names: usize = 0, bound: usize = 0, language: usize = 0, zig: usize = 0, undefined: usize = 0 };
@@ -139,11 +128,6 @@ fn countFiles(io: Io, root: Io.Dir, path: []const u8, suffix: []const u8) !usize
         if (entry.kind == .file and std.mem.endsWith(u8, entry.name, suffix)) count += 1;
     }
     return count;
-}
-
-test "the version is read from the manifest" {
-    try std.testing.expectEqualStrings("0.1.1", version(".{\n    .version = \"0.1.1\",\n").?);
-    try std.testing.expect(version(".{}") == null);
 }
 
 test "a line counts once, after its indentation" {
