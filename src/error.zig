@@ -571,7 +571,9 @@ test "no module refuses without a frame" {
             if (std.mem.startsWith(u8, code, "test \"")) in_test = true;
             if (std.mem.startsWith(u8, code, "fn ") or std.mem.startsWith(u8, code, "pub fn ")) in_test = false;
             if (std.mem.find(u8, line, "err.map(") != null) {
-                try std.testing.expect(std.mem.find(u8, line, "catch aegis.assert.never(") != null);
+                // A coverage build counts the arm between the two.
+                const arm = std.mem.find(u8, line, " catch ") orelse return error.TestUnexpectedResult;
+                try std.testing.expect(std.mem.find(u8, line[arm..], " aegis.assert.never(") != null);
             }
             if (std.mem.find(u8, line, "err.Failure = .{}") != null) try std.testing.expect(in_test);
         }
