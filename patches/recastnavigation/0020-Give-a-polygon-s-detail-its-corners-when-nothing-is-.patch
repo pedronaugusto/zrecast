@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:00:00 +0000
+Subject: [PATCH 20/21] Give a polygon's detail its corners when nothing is
+ sampled
+
+A sample distance of 0 turns height detail off, by rcConfig's own words.
+buildPolyDetail then filled no outline and triangulateHull was called with one
+of no corners, which it walks from hull[-1] to: a read before the array, and
+from there on wherever the numbers said, for every polygon of every mesh.
+
+The outline is now the polygon's corners when none is sampled.
+
+Evidence: zrecast's src/integration_test.zig, "a bake that samples no detail
+has the polygons' own triangles"; without this patch the bake ends the process
+(measured, 2026-12-25).
+---
+ Recast/Source/RecastMeshDetail.cpp | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/Recast/Source/RecastMeshDetail.cpp b/Recast/Source/RecastMeshDetail.cpp
+index 40f5b8c..4b4a778 100644
+--- a/Recast/Source/RecastMeshDetail.cpp
++++ b/Recast/Source/RecastMeshDetail.cpp
+@@ -766,6 +766,12 @@ static bool buildPolyDetail(rcContext* ctx, const float* in, const int nin,
+ 			}
+ 		}
+ 	}
++	else
++	{
++		// Without samples the outline is the polygon's own corners.
++		for (int i = 0; i < nin; ++i)
++			hull[nhull++] = i;
++	}
+ 	
+ 	// If the polygon minimum extent is small (sliver or small triangle), do not try to add internal points.
+ 	if (minExtent < sampleDist*2)

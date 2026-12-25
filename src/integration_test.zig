@@ -10530,6 +10530,33 @@ test "contours whose polygons leave no outline are made into none" {
     try std.testing.expectEqual(@as(@TypeOf(info.vert_count), 3), info.vert_count);
 }
 
+test "a bake that samples no detail has the polygons' own triangles" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    var config = zrecast.defaultConfig();
+    config.detail_sample_dist = 0;
+    const poly = try zrecast.PolyMesh.bake(config, fixtureMesh(), null, null, &failure);
+    defer poly.deinit();
+    const info = try poly.info(&failure);
+    try std.testing.expect(info.poly_count > 0);
+    try std.testing.expectEqual(info.poly_count, info.detail_mesh_count);
+    // Each polygon of n corners is n - 2 triangles over those corners.
+    const stride: usize = @intCast(2 * info.verts_per_poly);
+    const polys = try std.testing.allocator.alloc(u16, @as(usize, @intCast(info.poly_count)) * stride);
+    defer std.testing.allocator.free(polys);
+    try poly.polys(0, polys, &failure);
+    var corners: i32 = 0;
+    for (0..@intCast(info.poly_count)) |i| for (polys[i * stride ..][0 .. stride / 2]) |corner| {
+        if (corner != c.mesh_null_idx) corners += 1;
+    };
+    try std.testing.expectEqual(corners, info.detail_vert_count);
+    try std.testing.expectEqual(corners - 2 * info.poly_count, info.detail_tri_count);
+    const mesh = try zrecast.NavMesh.initFromPolyMesh(poly, null, &failure);
+    defer mesh.deinit();
+    try std.testing.expect(mesh.polyCount() > 0);
+}
+
 test "a detail mesh is not built from a field smaller than the mesh" {
     var failure: zrecast.Failure = .{};
     zrecast.setAllocator(std.testing.allocator);
