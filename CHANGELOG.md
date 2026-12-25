@@ -449,9 +449,9 @@ From positions and sizes:
   left out the wrong edges, and past some number of holes named them by memory
   nobody had written, so a region with several holes could be given an outline
   that crosses itself, and not the same one twice.
-- A mesh of more than 65,535 edges knows every polygon's neighbours. They were
-  numbered in sixteen bits, and polygons past that were left without some, so no
-  path crossed there.
+- A mesh with more edges than sixteen bits number knows every polygon's
+  neighbours. Polygons past that were left without some, so no path crossed
+  there.
 - `HeightfieldLayerSet.init` refuses a field with more than 63 floors over one
   another in a cell, as it says, with `error.BakeFailed`. It left the rest out
   of the test that keeps them in different layers.
