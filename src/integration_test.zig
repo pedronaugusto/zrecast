@@ -10433,6 +10433,12 @@ test "an outline joined to its holes does not cross itself, whatever memory held
     }
 }
 
+test "a hole of one cell is a hole" {
+    const outline = try holedOutline(0, 5, 1, &.{.{ 2, 2 }});
+    defer std.testing.allocator.free(outline);
+    try std.testing.expectEqual(@as(usize, 4 + 6), outline.len);
+}
+
 test "a mesh of more than 65535 edges knows every neighbour" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;

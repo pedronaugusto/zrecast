@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Take a hole of one cell for a hole
+
+rcBuildContours tells a hole from an outline by the sign of its area, which
+calcAreaOfPolygon2D halves and rounds up: -2, a hole of one cell, gives 0, and
+0 was an outline. The hole was then not joined to its region's outline, so the
+polygons covered the obstacle in it, and once more with a polygon of its own.
+
+The sign is now taken of the whole number.
+
+Evidence: zrecast's src/integration_test.zig, "a hole of one cell is a hole";
+without this patch the contours stay apart (measured, 2026-12-25).
+---
+ Recast/Source/RecastContour.cpp | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/Recast/Source/RecastContour.cpp b/Recast/Source/RecastContour.cpp
+index 80bbb24..4be72bc 100644
+--- a/Recast/Source/RecastContour.cpp
++++ b/Recast/Source/RecastContour.cpp
+@@ -450,7 +450,9 @@ static void simplifyContour(rcIntArray& points, rcIntArray& simplified,
+ 	
+ }
+ 
+-static int calcAreaOfPolygon2D(const int* verts, const int nverts)
++// Twice the area, negative for a contour wound backwards. Halved and rounded it is
++// 0 for a hole of one cell, which is no sign.
++static int calcTwiceAreaOfPolygon2D(const int* verts, const int nverts)
+ {
+ 	int area = 0;
+ 	for (int i = 0, j = nverts-1; i < nverts; j=i++)
+@@ -459,7 +461,7 @@ static int calcAreaOfPolygon2D(const int* verts, const int nverts)
+ 		const int* vj = &verts[j*4];
+ 		area += vi[0] * vj[2] - vj[0] * vi[2];
+ 	}
+-	return (area+1) / 2;
++	return area;
+ }
+ 
+ // TODO: these are the same as in RecastMesh.cpp, consider using the same.
+@@ -1020,7 +1022,7 @@ bool rcBuildContours(rcContext* ctx, const rcCompactHeightfield& chf,
+ 		{
+ 			rcContour& cont = cset.conts[i];
+ 			// If the contour is wound backwards, it is a hole.
+-			winding[i] = calcAreaOfPolygon2D(cont.verts, cont.nverts) < 0 ? -1 : 1;
++			winding[i] = calcTwiceAreaOfPolygon2D(cont.verts, cont.nverts) < 0 ? -1 : 1;
+ 			if (winding[i] < 0)
+ 				nholes++;
+ 		}

@@ -712,6 +712,7 @@ patched; it is in [Known upstream behaviour](#known-upstream-behaviour).
 | `0019` | `rcBuildHeightfieldLayers` collected 63 of a cell's floors and left the rest out of the test that keeps them in different layers (`RecastLayers.cpp:269`), where it refuses every other overflow of that limit. |
 | `0020` | `buildPolyDetail` filled a polygon's outline only when it samples (`RecastMeshDetail.cpp:667`, `:773`), so a sample distance of 0, which turns detail off, had `triangulateHull` read before an outline of none, for every mesh. |
 | `0021` | `seedArrayWithPolyCenter` asserted that the field has ground at a corner of the polygon (`RecastMeshDetail.cpp:925`), and without asserts read before the field's spans and wrote before the polygon's heights where it has none. |
+| `0022` | `calcAreaOfPolygon2D` halves and rounds the area whose sign tells a hole from an outline (`RecastContour.cpp:462`), so a hole of one cell was no hole: the polygons covered what stood in it. |
 
 ### Compile-time configuration
 
