@@ -705,6 +705,7 @@ patched; it is in [Known upstream behaviour](#known-upstream-behaviour).
 | `0012` | The tile cache builder compared every pair of a contour's polygons again after each merge (`DetourTileCacheBuilder.cpp:1689`, `:1877`), the cube of the contour's vertices, which is minutes for the longest a layer can have. |
 | `0013` | `dtBuildTileCacheContours` had room for an outline twice as long as the way round the layer (`DetourTileCacheBuilder.cpp:765`) and refused the layer when a region's was longer, as that of any region that winds is once its walk runs to the end. With the room there, the numbers of a contour and of a layer's polygons, which wrapped (`:928`), are checked instead. |
 | `0014` | `rcMarkBoxArea`, `rcMarkConvexPolyArea` and `rcMarkCylinderArea` convert the cell of each side of a volume straight to `int` (`RecastArea.cpp:322-327`, `:399-404`, `:545-550`), so on x86 a volume that reaches past an `int`'s range marked nothing. |
+| `0015` | `rcBuildRegionsMonotone`, `rcBuildLayerRegions` and `rcBuildHeightfieldLayers` keep one sweep for each run of connected spans in a row in an array as long as the field is wide (`RecastRegion.cpp:1371`, `:1680`, `RecastLayers.cpp:123`), so a row with a run on each of several floors wrote past it; the property over compact heightfield dumps found it. |
 
 ### Compile-time configuration
 

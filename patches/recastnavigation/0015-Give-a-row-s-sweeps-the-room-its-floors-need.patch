@@ -1,0 +1,149 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Give a row's sweeps the room its floors need
+
+rcBuildRegionsMonotone, rcBuildLayerRegions and rcBuildHeightfieldLayers
+number the runs of connected spans in a row and keep one sweep for each, in an
+array as long as the field is wide. A row has a run on each of its floors, so
+two floors that do not connect from cell to cell need twice that, and the first
+two number their runs from 1, so a single floor in that state needs one more.
+What is past the array is written: the heap after it.
+
+The region builders now count the spans of the fullest row. The layer builder's
+sweeps are numbered in a byte whose last value is none, so it has room for all
+255 and refuses a row that needs another, with the message it has for as many
+regions. The region builders refuse the same way at the numbers their sixteen
+bits end at: a sweep of 0xffff, and a region of 0x8000, the border's flag, past
+which the number wrapped and indexed an array sized by it.
+
+Evidence: zrecast's src/integration_test.zig, "a row with more runs than cells
+is split into monotone regions", "... layer regions" and "... heightfield
+layers" on floors of steps eight cells wide, and "floors of striped ground bake
+by monotone regions" and "... layer regions" through a whole bake; without this
+patch each writes past the array, caught when it is freed (measured,
+2026-12-25). The property over compact heightfield dumps found it.
+---
+ Recast/Source/RecastLayers.cpp |  9 +++++++-
+ Recast/Source/RecastRegion.cpp | 39 ++++++++++++++++++++++++++++++++--
+ 2 files changed, 45 insertions(+), 3 deletions(-)
+
+diff --git a/Recast/Source/RecastLayers.cpp b/Recast/Source/RecastLayers.cpp
+index ca37ebb..3c40bb7 100644
+--- a/Recast/Source/RecastLayers.cpp
++++ b/Recast/Source/RecastLayers.cpp
+@@ -120,7 +120,9 @@ bool rcBuildHeightfieldLayers(rcContext* ctx, const rcCompactHeightfield& chf,
+ 	}
+ 	memset(srcReg,0xff,sizeof(unsigned char)*chf.spanCount);
+ 	
+-	const int nsweeps = chf.width;
++	// A row has a sweep for each run of spans on each of its floors, numbered below
++	// 0xff, which is none.
++	const int nsweeps = 0xff;
+ 	rcScopedDelete<rcLayerSweepSpan> sweeps((rcLayerSweepSpan*)rcAlloc(sizeof(rcLayerSweepSpan)*nsweeps, RC_ALLOC_TEMP));
+ 	if (!sweeps)
+ 	{
+@@ -161,6 +163,11 @@ bool rcBuildHeightfieldLayers(rcContext* ctx, const rcCompactHeightfield& chf,
+ 				
+ 				if (sid == 0xff)
+ 				{
++					if (sweepId == nsweeps)
++					{
++						ctx->log(RC_LOG_ERROR, "rcBuildHeightfieldLayers: Region ID overflow.");
++						return false;
++					}
+ 					sid = sweepId++;
+ 					sweeps[sid].nei = 0xff;
+ 					sweeps[sid].ns = 0;
+diff --git a/Recast/Source/RecastRegion.cpp b/Recast/Source/RecastRegion.cpp
+index 4a7e841..799de4f 100644
+--- a/Recast/Source/RecastRegion.cpp
++++ b/Recast/Source/RecastRegion.cpp
+@@ -1330,6 +1330,21 @@ struct rcSweepSpan
+ 	unsigned short nei;	// neighbour id
+ };
+ 
++/// The sweeps a row may need: one a span, from every floor of every cell, and
++/// one more as they are numbered from 1.
++static int maxRowSweeps(const rcCompactHeightfield& chf)
++{
++	int most = 0;
++	for (int y = 0; y < chf.height; ++y)
++	{
++		int spans = 0;
++		for (int x = 0; x < chf.width; ++x)
++			spans += (int)chf.cells[x+y*chf.width].count;
++		most = rcMax(most, spans);
++	}
++	return most + 1;
++}
++
+ /// @par
+ /// 
+ /// Non-null regions will consist of connected, non-overlapping walkable spans that form a single contour.
+@@ -1368,7 +1383,7 @@ bool rcBuildRegionsMonotone(rcContext* ctx, rcCompactHeightfield& chf,
+ 	}
+ 	memset(srcReg,0,sizeof(unsigned short)*chf.spanCount);
+ 
+-	const int nsweeps = rcMax(chf.width,chf.height);
++	const int nsweeps = maxRowSweeps(chf);
+ 	rcScopedDelete<rcSweepSpan> sweeps((rcSweepSpan*)rcAlloc(sizeof(rcSweepSpan)*nsweeps, RC_ALLOC_TEMP));
+ 	if (!sweeps)
+ 	{
+@@ -1424,6 +1439,11 @@ bool rcBuildRegionsMonotone(rcContext* ctx, rcCompactHeightfield& chf,
+ 				
+ 				if (!previd)
+ 				{
++					if (rid == 0xffff)
++					{
++						ctx->log(RC_LOG_ERROR, "rcBuildRegionsMonotone: Region ID overflow.");
++						return false;
++					}
+ 					previd = rid++;
+ 					sweeps[previd].rid = previd;
+ 					sweeps[previd].ns = 0;
+@@ -1466,6 +1486,11 @@ bool rcBuildRegionsMonotone(rcContext* ctx, rcCompactHeightfield& chf,
+ 			}
+ 			else
+ 			{
++				if (id >= RC_BORDER_REG)
++				{
++					ctx->log(RC_LOG_ERROR, "rcBuildRegionsMonotone: Region ID overflow.");
++					return false;
++				}
+ 				sweeps[i].id = id++;
+ 			}
+ 		}
+@@ -1677,7 +1702,7 @@ bool rcBuildLayerRegions(rcContext* ctx, rcCompactHeightfield& chf,
+ 	}
+ 	memset(srcReg,0,sizeof(unsigned short)*chf.spanCount);
+ 	
+-	const int nsweeps = rcMax(chf.width,chf.height);
++	const int nsweeps = maxRowSweeps(chf);
+ 	rcScopedDelete<rcSweepSpan> sweeps((rcSweepSpan*)rcAlloc(sizeof(rcSweepSpan)*nsweeps, RC_ALLOC_TEMP));
+ 	if (!sweeps)
+ 	{
+@@ -1733,6 +1758,11 @@ bool rcBuildLayerRegions(rcContext* ctx, rcCompactHeightfield& chf,
+ 				
+ 				if (!previd)
+ 				{
++					if (rid == 0xffff)
++					{
++						ctx->log(RC_LOG_ERROR, "rcBuildLayerRegions: Region ID overflow.");
++						return false;
++					}
+ 					previd = rid++;
+ 					sweeps[previd].rid = previd;
+ 					sweeps[previd].ns = 0;
+@@ -1775,6 +1805,11 @@ bool rcBuildLayerRegions(rcContext* ctx, rcCompactHeightfield& chf,
+ 			}
+ 			else
+ 			{
++				if (id >= RC_BORDER_REG)
++				{
++					ctx->log(RC_LOG_ERROR, "rcBuildLayerRegions: Region ID overflow.");
++					return false;
++				}
+ 				sweeps[i].id = id++;
+ 			}
+ 		}

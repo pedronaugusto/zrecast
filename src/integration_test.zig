@@ -10157,6 +10157,97 @@ test "a compact heightfield survives a dump and a read" {
     try std.testing.expectEqual(original, recorder.total());
 }
 
+/// `floors` flights of steps eight cells wide, too high to climb along x, so
+/// that no span of a row connects to the next: each is a run of its own.
+fn flights(floors: usize) !zrecast.CompactHeightfield {
+    var failure: zrecast.Failure = .{};
+    const field = try zrecast.Heightfield.init(null, 8, 8, .{ 0, 0, 0 }, .{ 2.4, 32, 2.4 }, 0.3, 0.2, &failure);
+    defer field.deinit();
+    for (0..8) |z| for (0..8) |x| for (0..floors) |floor| {
+        const base: u16 = @intCast(floor * 40 + (x % 2) * 6);
+        try field.addSpan(null, @intCast(x), @intCast(z), base, base + 2, zrecast.area_walkable, 1, &failure);
+    };
+    return zrecast.CompactHeightfield.init(null, 2, 1, field, &failure);
+}
+
+/// Splits one to three floors of steps by `partition`. One floor of them is a
+/// run too many for an array as long as the row, as they are numbered from 1.
+fn splitFlights(partition: zrecast.Partition) !void {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    for (1..4) |floors| {
+        const compact = try flights(floors);
+        defer compact.deinit();
+        try compact.buildRegions(null, partition, 0, 0, 0, &failure);
+        const spans = try std.testing.allocator.alloc(zrecast.CompactSpan, 64 * floors);
+        defer std.testing.allocator.free(spans);
+        try compact.spans(0, spans, &failure);
+        // Every span has a region, and in the first row each its own.
+        for (spans) |span| try std.testing.expect(span.reg != 0);
+        for (spans[0 .. 8 * floors], 0..) |span, i| for (spans[0..i]) |before| try std.testing.expect(span.reg != before.reg);
+    }
+}
+
+test "a row with more runs than cells is split into monotone regions" {
+    try splitFlights(.monotone);
+}
+
+test "a row with more runs than cells is split into layer regions" {
+    try splitFlights(.layers);
+}
+
+test "a row with more runs than cells is split into heightfield layers" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    for (1..4) |floors| {
+        const compact = try flights(floors);
+        defer compact.deinit();
+        const layers = try zrecast.HeightfieldLayerSet.init(null, compact, 0, 2, &failure);
+        defer layers.deinit();
+        try std.testing.expect(try layers.count(&failure) > 0);
+    }
+}
+
+/// Bakes three floors under one another, their ground striped with two areas a
+/// cell wide, by `partition`: a row has a run for each stripe on each floor.
+fn bakeStripes(partition: zrecast.Partition) !void {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    var config = zrecast.defaultConfig();
+    config.partition = partition;
+    config.region_min_size = 0;
+    config.region_merge_size = 0;
+    const side = config.cell_size * 24;
+    var verts: [3 * 4 * 3]f32 = undefined;
+    var tris: [3 * 6]i32 = undefined;
+    for (0..3) |floor| {
+        const y = @as(f32, @floatFromInt(floor)) * config.agent_height * 3;
+        verts[floor * 12 ..][0..12].* = .{ 0, y, 0, 0, y, side, side, y, side, side, y, 0 };
+        const v: i32 = @intCast(floor * 4);
+        tris[floor * 6 ..][0..6].* = .{ v, v + 1, v + 2, v, v + 2, v + 3 };
+    }
+    var stripes: [12]zrecast.AreaVolume = undefined;
+    for (&stripes, 0..) |*stripe, i| {
+        const x = config.cell_size * @as(f32, @floatFromInt(2 * i));
+        stripe.* = zrecast.boxVolume(5, -1, 100, .{ x + config.cell_size * 0.1, -1 }, .{ x + config.cell_size * 0.9, side + 1 });
+    }
+    const poly = try zrecast.PolyMesh.bake(config, .{ .verts = &verts, .tris = &tris }, .{ .volumes = &stripes }, null, &failure);
+    defer poly.deinit();
+    // Every floor has ground, whatever the partition joins the stripes to.
+    try std.testing.expect((try poly.info(&failure)).poly_count >= 3);
+}
+
+test "floors of striped ground bake by monotone regions" {
+    try bakeStripes(.monotone);
+}
+
+test "floors of striped ground bake by layer regions" {
+    try bakeStripes(.layers);
+}
+
 test "a detail mesh is not built from a field smaller than the mesh" {
     var failure: zrecast.Failure = .{};
     zrecast.setAllocator(std.testing.allocator);
