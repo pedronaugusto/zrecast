@@ -315,6 +315,30 @@ inline GridExtent CheckGridExtentFit(const float* bmin, const float* bmax,
   return GridExtent::kOk;
 }
 
+/// Whether a span in the cell at (x, z) names only what the field has: a span
+/// of each neighbour cell it connects to, and a region it was split into. Every
+/// stage after the compact field indexes by both without a check. A region's
+/// span is inside the border, whose width a contour's corners are moved by.
+/// See docs/design.md, Known upstream behaviour: rcGetCon.
+inline bool SpanStaysInField(const rcCompactHeightfield& chf, int x, int z,
+                             unsigned int reg, unsigned int cons) {
+  if ((reg & ~RC_BORDER_REG) > chf.maxRegions) return false;
+  if (reg != 0 && (reg & RC_BORDER_REG) == 0 &&
+      (x < chf.borderSize || z < chf.borderSize ||
+       x >= chf.width - chf.borderSize || z >= chf.height - chf.borderSize)) {
+    return false;
+  }
+  for (int dir = 0; dir < 4; ++dir) {
+    const unsigned int con = (cons >> (dir * 6)) & 0x3f;
+    if (con == RC_NOT_CONNECTED) continue;
+    const int nx = x + rcGetDirOffsetX(dir);
+    const int nz = z + rcGetDirOffsetY(dir);
+    if (nx < 0 || nz < 0 || nx >= chf.width || nz >= chf.height) return false;
+    if (con >= chf.cells[nx + nz * chf.width].count) return false;
+  }
+  return true;
+}
+
 /// Largest vertex or triangle count a mesh crossing this boundary may carry.
 ///
 /// Not a Recast limit: it guards the index arithmetic on both sides, here and

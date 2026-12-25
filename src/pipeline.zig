@@ -544,7 +544,8 @@ pub const CompactHeightfield = struct {
     /// fit is silently truncated on the way into the bitfield and reads
     /// back as a different span otherwise. Every direction of `con` must be
     /// `not_connected` or a span its neighbour cell has, and `reg` a region
-    /// the field has, or 0; nothing is written on a refusal.
+    /// the field has, or 0, and in the border one of the border's own;
+    /// nothing is written on a refusal.
     pub fn setSpans(self: CompactHeightfield, first: u32, spans_in: []const CompactSpan, failure: *err.Failure) err.Error!void {
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .compact_heightfield_set_spans, error.InvalidArgument);
         const count = aegis.int.cast(i32, spans_in.len) catch return err.refuse(failure, .compact_heightfield_set_spans, error.InvalidArgument);
@@ -771,7 +772,8 @@ pub fn polyMeshBuild(
 /// Builds the detail half of `mesh` from its polygons and the surface in
 /// `field`. `sample_dist` and `sample_max_error` are in world units. A mesh
 /// with no polygons leaves the detail half empty and succeeds — upstream's
-/// own behaviour. Refused when the detail half is already filled.
+/// own behaviour. Refused when the detail half is already filled, and when the
+/// mesh reaches past `field`.
 pub fn polyMeshBuildDetail(
     context: ?*const BuildContext,
     mesh: PolyMesh,

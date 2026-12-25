@@ -10157,6 +10157,43 @@ test "a compact heightfield survives a dump and a read" {
     try std.testing.expectEqual(original, recorder.total());
 }
 
+test "a detail mesh is not built from a field smaller than the mesh" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    const wide = try dumpField(12);
+    defer wide.deinit();
+    const small = try dumpField(6);
+    defer small.deinit();
+    const field = try zrecast.CompactHeightfield.init(null, 2, 1, wide, &failure);
+    defer field.deinit();
+    try field.buildRegions(null, .monotone, 0, 0, 0, &failure);
+    const other = try zrecast.CompactHeightfield.init(null, 2, 1, small, &failure);
+    defer other.deinit();
+    const contours = try zrecast.ContourSet.init(null, field, 1.3, 12, .{}, &failure);
+    defer contours.deinit();
+    const mesh = try zrecast.PolyMesh.initEmpty(&failure);
+    defer mesh.deinit();
+    try zrecast.polyMeshBuild(null, contours, 6, mesh, &failure);
+    try expectRefusal(error.InvalidArgument, &failure, zrecast.polyMeshBuildDetail(null, mesh, other, 1, 1, &failure));
+    try zrecast.polyMeshBuildDetail(null, mesh, field, 1, 1, &failure);
+}
+
+/// A square of ground `side` cells wide at uneven heights, some of it missing.
+fn dumpField(side: i32) !zrecast.Heightfield {
+    var failure: zrecast.Failure = .{};
+    const extent = @as(f32, @floatFromInt(side)) * 0.3;
+    const field = try zrecast.Heightfield.init(null, side, side, .{ 0, 0, 0 }, .{ extent, 8, extent }, 0.3, 0.2, &failure);
+    errdefer field.deinit();
+    for (0..@intCast(side)) |z| for (0..@intCast(side)) |x| {
+        if (side > 6 and x % 5 == 4 and z % 4 == 3) continue;
+        const top: u16 = @intCast(2 + (x + z) % 2);
+        try field.addSpan(null, @intCast(x), @intCast(z), 0, top, zrecast.area_walkable, 1, &failure);
+        if (side > 6 and x > 8) try field.addSpan(null, @intCast(x), @intCast(z), 12, 14, zrecast.area_walkable, 1, &failure);
+    };
+    return field;
+}
+
 test "a dump refuses a stream with a hook missing" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;

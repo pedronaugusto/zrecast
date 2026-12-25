@@ -1023,7 +1023,8 @@ ZRC_API ZrcResult zrcCompactHeightfieldSpans(const ZrcCompactHeightfield* field,
 /// a value that does not fit is silently truncated on the way into the
 /// bitfield and reads back as a different span. In each direction `con` must
 /// be ZRC_NOT_CONNECTED or a span the neighbour cell has, and `reg` a region
-/// the field has been split into, or 0: every later stage indexes by them.
+/// the field has been split into, or 0: every later stage indexes by them. A
+/// span in the field's border is in a region of the border's own, or in none.
 /// ZRC_ERR_INVALID_ARGUMENT otherwise, with nothing written.
 ZRC_API ZrcResult zrcCompactHeightfieldSetSpans(ZrcCompactHeightfield* field,
                                                 int32_t first, int32_t count,
@@ -1237,7 +1238,9 @@ ZRC_API ZrcResult zrcPolyMeshBuild(const ZrcBuildContext* context,
 ///
 /// `sample_dist` and `sample_max_error` are in world units. A mesh with no
 /// polygons leaves the detail half empty and succeeds, which is upstream's own
-/// behaviour. ZRC_ERR_ALREADY_BUILT when the detail half is already filled.
+/// behaviour. ZRC_ERR_ALREADY_BUILT when the detail half is already filled, and
+/// ZRC_ERR_INVALID_ARGUMENT for a mesh with a vertex past `field`, which is
+/// the field its contours were traced from.
 ZRC_API ZrcResult zrcPolyMeshBuildDetail(const ZrcBuildContext* context,
                                          ZrcPolyMesh* mesh,
                                          const ZrcCompactHeightfield* field,

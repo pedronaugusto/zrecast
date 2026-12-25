@@ -444,6 +444,23 @@ ZrcResult zrcPolyMeshBuild(const ZrcBuildContext* context,
   return ok ? ZRC_OK : ZRC_ERR_BAKE_FAILED;
 }
 
+namespace {
+
+/// Whether each vertex lies on a grid as wide as the field's inside the
+/// border: getHeightData reads the cells round a polygon with no test of the
+/// field's far sides (RecastMeshDetail.cpp:1040-1055).
+bool MeshFitsField(const rcPolyMesh& mesh, const rcCompactHeightfield& chf) {
+  const int width = chf.width - mesh.borderSize * 2;
+  const int height = chf.height - mesh.borderSize * 2;
+  for (int i = 0; i < mesh.nverts; ++i) {
+    const unsigned short* v = mesh.verts + static_cast<size_t>(i) * 3;
+    if (v[0] > width || v[2] > height) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
 ZrcResult zrcPolyMeshBuildDetail(const ZrcBuildContext* context,
                                  ZrcPolyMesh* mesh,
                                  const ZrcCompactHeightfield* field,
@@ -461,6 +478,9 @@ ZrcResult zrcPolyMeshBuildDetail(const ZrcBuildContext* context,
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (DetailHalfFilled(*mesh->detail)) return ZRC_ERR_ALREADY_BUILT;
+  if (!MeshFitsField(*mesh->poly, *field->impl)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
 
   zrc::HostContext ctx(context);
   const bool ok = rcBuildPolyMeshDetail(&ctx, *mesh->poly, *field->impl,

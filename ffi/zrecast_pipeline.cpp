@@ -323,28 +323,6 @@ ZrcResult zrcCompactHeightfieldSpans(const ZrcCompactHeightfield* field,
   return ZRC_OK;
 }
 
-namespace {
-
-/// Whether `span`, in the cell at (x, z), names only what the field has: a
-/// span of each neighbour cell it connects to, and a region it was split into.
-/// Every stage after the compact field indexes by both without a check.
-/// See docs/design.md, Known upstream behaviour: rcGetCon.
-bool SpanStaysInField(const rcCompactHeightfield& chf, int x, int z,
-                      const ZrcCompactSpan& span) {
-  if ((span.reg & ~RC_BORDER_REG) > chf.maxRegions) return false;
-  for (int dir = 0; dir < 4; ++dir) {
-    const unsigned int con = (span.con >> (dir * 6)) & 0x3f;
-    if (con == RC_NOT_CONNECTED) continue;
-    const int nx = x + rcGetDirOffsetX(dir);
-    const int nz = z + rcGetDirOffsetY(dir);
-    if (nx < 0 || nz < 0 || nx >= chf.width || nz >= chf.height) return false;
-    if (con >= chf.cells[nx + nz * chf.width].count) return false;
-  }
-  return true;
-}
-
-}  // namespace
-
 ZrcResult zrcCompactHeightfieldSetSpans(ZrcCompactHeightfield* field,
                                         int32_t first, int32_t count,
                                         const ZrcCompactSpan* spans) {
@@ -378,7 +356,8 @@ ZrcResult zrcCompactHeightfieldSetSpans(ZrcCompactHeightfield* field,
       const int64_t from = rcMax(cell_first, static_cast<int64_t>(first));
       const int64_t to = rcMin(cell_first + cell.count, end);
       for (int64_t i = from; i < to; ++i) {
-        if (!SpanStaysInField(chf, x, z, spans[i - first])) {
+        const ZrcCompactSpan& span = spans[i - first];
+        if (!zrc::SpanStaysInField(chf, x, z, span.reg, span.con)) {
           return ZRC_ERR_INVALID_ARGUMENT;
         }
       }
