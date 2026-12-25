@@ -481,6 +481,11 @@ ZrcResult zrcPolyMeshBuildDetail(const ZrcBuildContext* context,
   if (!MeshFitsField(*mesh->poly, *field->impl)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
+  // The floor zrcPolyMeshBake holds it to: the samples of a polygon are a grid
+  // this far apart, so a distance far under a cell is a count with no bound.
+  if (sample_dist > 0.f && sample_dist < 0.9f * mesh->poly->cs) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
 
   zrc::HostContext ctx(context);
   const bool ok = rcBuildPolyMeshDetail(&ctx, *mesh->poly, *field->impl,

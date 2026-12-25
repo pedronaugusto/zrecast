@@ -770,9 +770,9 @@ pub fn polyMeshBuild(
 }
 
 /// Builds the detail half of `mesh` from its polygons and the surface in
-/// `field`. `sample_dist` and `sample_max_error` are in world units. A mesh
-/// with no polygons leaves the detail half empty and succeeds — upstream's
-/// own behaviour. Refused when the detail half is already filled, and when the
+/// `field`. `sample_dist` and `sample_max_error` are in world units, the first
+/// 0 for no sampling or at least 0.9 cells. A mesh with no polygons leaves the
+/// detail half empty and succeeds — upstream's own behaviour. Refused when the detail half is already filled, and when the
 /// mesh reaches past `field`.
 pub fn polyMeshBuildDetail(
     context: ?*const BuildContext,

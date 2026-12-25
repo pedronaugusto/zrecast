@@ -10605,6 +10605,8 @@ test "a detail mesh is not built from a field smaller than the mesh" {
     defer mesh.deinit();
     try zrecast.polyMeshBuild(null, contours, 6, mesh, &failure);
     try expectRefusal(error.InvalidArgument, &failure, zrecast.polyMeshBuildDetail(null, mesh, other, 1, 1, &failure));
+    // Samples closer than the cells they are of are as many as is asked for.
+    try expectRefusal(error.InvalidArgument, &failure, zrecast.polyMeshBuildDetail(null, mesh, field, 0.0001, 1, &failure));
     try zrecast.polyMeshBuildDetail(null, mesh, field, 1, 1, &failure);
 }
 

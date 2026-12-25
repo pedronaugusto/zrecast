@@ -1236,9 +1236,11 @@ ZRC_API ZrcResult zrcPolyMeshBuild(const ZrcBuildContext* context,
 /// Builds the detail half from the polygons already in `mesh` and the surface
 /// in `field`.
 ///
-/// `sample_dist` and `sample_max_error` are in world units. A mesh with no
-/// polygons leaves the detail half empty and succeeds, which is upstream's own
-/// behaviour. ZRC_ERR_ALREADY_BUILT when the detail half is already filled, and
+/// `sample_dist` and `sample_max_error` are in world units.
+/// [Limit: sample_dist 0, for no sampling, or >= 0.9 cells]
+///
+/// A mesh with no polygons leaves the detail half empty and succeeds, which is
+/// upstream's own behaviour. ZRC_ERR_ALREADY_BUILT when the detail half is already filled, and
 /// ZRC_ERR_INVALID_ARGUMENT for a mesh with a vertex past `field`, which is
 /// the field its contours were traced from.
 ZRC_API ZrcResult zrcPolyMeshBuildDetail(const ZrcBuildContext* context,
