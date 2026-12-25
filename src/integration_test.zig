@@ -10708,6 +10708,22 @@ test "a mesh stage that fails leaves its half as empty as it was" {
     }
 }
 
+test "a corridor takes a path as long as its room" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    const world = try World.init();
+    defer world.deinit();
+    const near = try world.query.findNearestPoly(fixture.start, search_extents, world.filter, &failure);
+    const path: [@intCast(c.path_corridor_min_path)]zrecast.PolyRef = @splat(near.ref.?);
+    const corridor = try zrecast.PathCorridor.init(path.len, &failure);
+    defer corridor.deinit();
+    try corridor.reset(near.ref, near.point, &failure);
+    try corridor.setCorridor(near.point, &path, &failure);
+    try std.testing.expectEqual(path.len, @as(usize, @intCast((try corridor.info(&failure)).path_count)));
+    try expectRefusal(error.InvalidArgument, &failure, corridor.setCorridor(near.point, &(path ++ path), &failure));
+}
+
 test "a corridor that was put nowhere is not moved or looked along" {
     var failure: zrecast.Failure = .{};
     zrecast.setAllocator(std.testing.allocator);

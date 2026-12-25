@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 11:00:00 +0000
-Subject: [PATCH 19/21] Refuse a cell with more floors than a layer set keeps
+Subject: [PATCH] Refuse a cell with more floors than a layer set keeps
  apart
 
 rcBuildHeightfieldLayers collects the regions over one another in a cell, to

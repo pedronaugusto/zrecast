@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 11:00:00 +0000
-Subject: [PATCH 21/21] Refuse a detail mesh for a polygon with no ground
+Subject: [PATCH] Refuse a detail mesh for a polygon with no ground
 
 seedArrayWithPolyCenter looks for a span near the polygon's corners and asserts
 that it found one. In a build without asserts it went on with span -1: it read

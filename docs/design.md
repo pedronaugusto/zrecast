@@ -723,6 +723,7 @@ patched; it is in [Known upstream behaviour](#known-upstream-behaviour).
 | `0020` | `buildPolyDetail` filled a polygon's outline only when it samples (`RecastMeshDetail.cpp:667`, `:773`), so a sample distance of 0, which turns detail off, had `triangulateHull` read before an outline of none, for every mesh. |
 | `0021` | `seedArrayWithPolyCenter` asserted that the field has ground at a corner of the polygon (`RecastMeshDetail.cpp:925`), and without asserts read before the field's spans and wrote before the polygon's heights where it has none. |
 | `0022` | `calcAreaOfPolygon2D` halves and rounds the area whose sign tells a hole from an outline (`RecastContour.cpp:462`), so a hole of one cell was no hole: the polygons covered what stood in it. |
+| `0023` | `setCorridor` asserted a path shorter than its buffer (`DetourPathCorridor.cpp:515`), where it documents and copies one as long, so a full path stopped a build with asserts. |
 
 ### Compile-time configuration
 
@@ -878,7 +879,7 @@ against this list.
 | `dtObstacleAvoidanceDebugData`'s arrays and sample count | `max_samples` is at least 1 at the boundary, and the object is destroyed when an array was refused. |
 | `dtMergeCorridorEndMoved` fits (`DetourPathCorridor.cpp:103`) | The boundary holds `path_count` and `visited_count` to `max_path`, and a corridor is at least `ZRC_PATH_CORRIDOR_MIN_PATH` long. |
 | `dtPathCorridor` is made once, and has its array (`DetourPathCorridor.cpp:217` and each `m_path`) | The handle's `init` runs once, in the call that makes it. |
-| `dtPathCorridor` has a path (`DetourPathCorridor.cpp:256`, `:386`, `:442`, `:480`, `:514`) and it fits (`:515`) | `HasPath` in `ffi/zrecast_corridor.cpp`, which asks for a position too; upstream does not assert that one, and its constructor leaves it unwritten. `setCorridor` takes 1 to `max_path` polygons, all of which fit. |
+| `dtPathCorridor` has a path (`DetourPathCorridor.cpp:256`, `:386`, `:442`, `:480`, `:514`) and it fits (`:515`) | `HasPath` in `ffi/zrecast_corridor.cpp`, which asks for a position too; upstream does not assert that one, and its constructor leaves it unwritten. `setCorridor` takes 1 to `max_path` polygons, all of which fit; the assert asked for one fewer until patch `0023`. |
 | `dtProximityGrid`'s sizes (`DetourProximityGrid.cpp:68-69`) | The boundary's limits for a grid of its own; a crowd's are from its agent count and radius, both checked. |
 | `dtTileCache` and its builder have an allocator and a compressor | `ffi/zrecast_tilecache.cpp` gives them its own. |
 | `appendVertex` has room, an assert patch `0013` adds | The same patch: the walk is counted before it is written. |

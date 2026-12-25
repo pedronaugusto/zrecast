@@ -473,6 +473,8 @@ From positions and sizes:
   of the test that keeps them in different layers.
 - Removing a vertex whose polygons leave an outline of one or two corners no
   longer reads past it. No traced contour was seen to do so.
+- `PathCorridor.setCorridor` takes a path of exactly `max_path` polygons in a
+  Debug build, as it says. An assert upstream stopped the process.
 - `polyMeshBuild`, `polyMeshCopy` and `polyMeshMerge` that fail leave the mesh
   empty, not half filled.
 - An area volume that reaches far past the field marks what it covers. Its far

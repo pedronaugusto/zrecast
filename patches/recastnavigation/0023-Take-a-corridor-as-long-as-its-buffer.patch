@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Take a corridor as long as its buffer
+
+setCorridor asserts that the path is shorter than the corridor's buffer. Its
+documentation asks that it not exceed it, and the copy it makes of a path of
+that very length fits, so a full path stopped a build with asserts and worked
+in one without.
+
+The assert now admits it.
+
+Evidence: zrecast's src/integration_test.zig, "a corridor takes a path as long
+as its room"; without this patch it ends in the assert (measured, 2026-12-25).
+---
+ DetourCrowd/Source/DetourPathCorridor.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/DetourCrowd/Source/DetourPathCorridor.cpp b/DetourCrowd/Source/DetourPathCorridor.cpp
+index e54d463..bddea5a 100644
+--- a/DetourCrowd/Source/DetourPathCorridor.cpp
++++ b/DetourCrowd/Source/DetourPathCorridor.cpp
+@@ -512,7 +512,7 @@ void dtPathCorridor::setCorridor(const float* target, const dtPolyRef* path, con
+ {
+ 	dtAssert(m_path);
+ 	dtAssert(npath > 0);
+-	dtAssert(npath < m_maxPath);
++	dtAssert(npath <= m_maxPath);
+ 	
+ 	dtVcopy(m_target, target);
+ 	memcpy(m_path, path, sizeof(dtPolyRef)*npath);

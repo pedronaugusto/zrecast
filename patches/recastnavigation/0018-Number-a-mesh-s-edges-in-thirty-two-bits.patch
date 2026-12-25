@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 11:00:00 +0000
-Subject: [PATCH 18/21] Number a mesh's edges in thirty-two bits
+Subject: [PATCH] Number a mesh's edges in thirty-two bits
 
 buildMeshAdjacency numbers the edges in sixteen bits. A mesh within the 65535
 vertices and polygons it may have can have half as many edges again, and one

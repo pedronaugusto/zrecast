@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 11:00:00 +0000
-Subject: [PATCH 20/21] Give a polygon's detail its corners when nothing is
+Subject: [PATCH] Give a polygon's detail its corners when nothing is
  sampled
 
 A sample distance of 0 turns height detail off, by rcConfig's own words.
