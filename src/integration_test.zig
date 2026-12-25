@@ -10080,6 +10080,9 @@ test "a polygon mesh and its detail mesh dump to OBJ through a Zig stream" {
     try std.testing.expect(std.mem.find(u8, none.bytes.items, "\nf ") == null);
 }
 
+/// What a contour set's dump starts with: `cset` and the format's version.
+const contour_dump_tag = [_]i32{ (@as(i32, 'c') << 24) | (@as(i32, 's') << 16) | (@as(i32, 'e') << 8) | 't', 2 };
+
 test "a contour set survives a dump and a read" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;
@@ -10450,7 +10453,7 @@ test "a mesh of more than 65535 edges knows every neighbour" {
     const rows = 80;
     var stream = MemoryStream.init(gpa, true);
     defer stream.deinit();
-    const tag = [_]i32{ @as(i32, 'c') << 24 | @as(i32, 's') << 16 | @as(i32, 'e') << 8 | 't', 2, columns * rows };
+    const tag = contour_dump_tag ++ [_]i32{columns * rows};
     try std.testing.expect(stream.write(std.mem.asBytes(&tag)));
     try std.testing.expect(stream.write(std.mem.asBytes(&[_]f32{ 0, 0, 0, 96, 1, 24, 0.3, 0.2 })));
     try std.testing.expect(stream.write(std.mem.asBytes(&[_]i32{ 4 * columns, rows, 0 })));
@@ -10515,7 +10518,7 @@ test "contours whose polygons leave no outline are made into none" {
     const over = [4]i32{ 4, 0, 8, 0 };
     var stream = MemoryStream.init(gpa, true);
     defer stream.deinit();
-    const tag = [_]i32{ @as(i32, 'c') << 24 | @as(i32, 's') << 16 | @as(i32, 'e') << 8 | 't', 2, 3 };
+    const tag = contour_dump_tag ++ [_]i32{3};
     try std.testing.expect(stream.write(std.mem.asBytes(&tag)));
     try std.testing.expect(stream.write(std.mem.asBytes(&[_]f32{ 0, 0, 0, 2.4, 1, 2.4, 0.3, 0.2 })));
     try std.testing.expect(stream.write(std.mem.asBytes(&[_]i32{ 8, 8, 0 })));
