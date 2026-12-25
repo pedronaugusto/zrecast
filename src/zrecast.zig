@@ -1442,9 +1442,8 @@ fn expectFieldOffsets(
 }
 
 test "version reporting is wired up" {
-    // The version's one home is build.zig.zon; the ZRC_VERSION_* macros in
-    // ffi/zrecast.h restate it for C consumers, and zrcVersion carries what
-    // they compiled to, so this comparison is what stops the two drifting.
+    // The version's one home is build.zig.zon, from which the build writes the
+    // ZRC_VERSION_* macros, and zrcVersion carries what they compiled to.
     const v = version();
     var rendered: [16]u8 = undefined;
     const got = try std.mem.print(
@@ -1452,7 +1451,7 @@ test "version reporting is wired up" {
         "{d}.{d}.{d}",
         .{ v.major, v.minor, v.patch },
     );
-    try std.testing.expectEqualStrings(@import("zrecast_options").package_version, got);
+    try std.testing.expectEqualStrings(@import("zrecast_options").zrecast_version, got);
 
     const upstream = recastVersion();
     try std.testing.expectEqual(@as(u8, 1), upstream.major);

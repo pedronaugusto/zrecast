@@ -539,7 +539,7 @@ test "ABI: src/c.zig agrees with ffi/zrecast.h, and binds all of it" {
 /// the bound surface is below its floor.
 fn atLeast(comptime what: []const u8, got: usize, floor: usize) !void {
     if (got >= floor) return;
-    std.log.err("zrecast {s} binds {d} {s}, below the floor of {d}", .{ @import("zrecast_options").package_version, got, what, floor });
+    std.log.err("zrecast {s} binds {d} {s}, below the floor of {d}", .{ @import("zrecast_options").zrecast_version, got, what, floor });
     return error.SurfaceShrank;
 }
 

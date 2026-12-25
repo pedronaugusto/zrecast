@@ -30,9 +30,9 @@ extern "C" {
 // Version
 //===----------------------------------------------------------------------===//
 
-#define ZRC_VERSION_MAJOR 0
-#define ZRC_VERSION_MINOR 1
-#define ZRC_VERSION_PATCH 1
+// ZRC_VERSION_MAJOR, ZRC_VERSION_MINOR and ZRC_VERSION_PATCH, which the build
+// writes from the package's version and installs beside this header.
+#include "zrecast_version.h"
 
 /// Version of the zrecast binding itself, packed as (major<<16)|(minor<<8)|patch.
 /// Compare against the ZRC_VERSION_* macros to detect a header/library skew.

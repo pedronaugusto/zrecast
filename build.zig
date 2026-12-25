@@ -151,6 +151,8 @@ fn library(b: *std.Build, upstream: std.Build.LazyPath, target: std.Build.Resolv
     if (target.result.abi != .msvc) lib.root_module.link_libcpp = true;
     for (upstream_includes) |path| lib.root_module.addIncludePath(upstream.path(b, path));
     lib.root_module.addIncludePath(b.path("ffi"));
+    const version_header = versionHeader(b);
+    lib.root_module.addIncludePath(version_header.dirname());
 
     const upstream_flags = compileFlags(b, target, false, variant.asserts);
     for ([_][]const []const u8{ &recast_sources, &detour_sources, &detour_tile_cache_sources, &detour_crowd_sources, &debug_utils_sources }) |files| {
@@ -160,7 +162,23 @@ fn library(b: *std.Build, upstream: std.Build.LazyPath, target: std.Build.Resolv
 
     // Consumers get the public header without reaching into the source tree.
     lib.installHeader(b.path("ffi/zrecast.h"), "zrecast.h");
+    lib.installHeader(version_header, version_header_name);
     return lib;
+}
+
+const version_header_name = "zrecast_version.h";
+
+/// The version macros `ffi/zrecast.h` includes, from build.zig.zon, the one
+/// place a release moves.
+fn versionHeader(b: *std.Build) std.Build.LazyPath {
+    const v = std.SemanticVersion.parse(@import("build.zig.zon").version) catch @panic("build.zig.zon's version is no version");
+    return b.addWriteFiles().add(version_header_name, b.fmt(
+        \\/* Written by build.zig from build.zig.zon. */
+        \\#define ZRC_VERSION_MAJOR {d}
+        \\#define ZRC_VERSION_MINOR {d}
+        \\#define ZRC_VERSION_PATCH {d}
+        \\
+    , .{ v.major, v.minor, v.patch }));
 }
 
 /// `cxxFlags`, then NDEBUG exactly as `asserts` says. Zig defines
@@ -186,13 +204,14 @@ fn cxxFlags(target: std.Build.ResolvedTarget, own: bool) []const []const u8 {
     return &common;
 }
 
-/// What `src/` imports: aegis, and `zrecast_options`, which carries the
-/// package version. Its one home is build.zig.zon; the ZRC_VERSION_* macros in
-/// ffi/zrecast.h restate it for C consumers, and the version test compares the
-/// two so they cannot drift.
+/// What `src/` imports: aegis, and `zrecast_options`, which carries
+/// build.zig.zon's version for the test that compares it with the macros C was
+/// compiled with. Zig names the file by its bytes, so the option is named after
+/// the package: another package's at the same version would be the same file,
+/// in two modules.
 fn moduleImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) []const std.Build.Module.Import {
     const options = b.addOptions();
-    options.addOption([]const u8, "package_version", @import("build.zig.zon").version);
+    options.addOption([]const u8, "zrecast_version", @import("build.zig.zon").version);
     return b.allocator.dupe(std.Build.Module.Import, &.{
         .{ .name = "zrecast_options", .module = options.createModule() },
         .{ .name = "aegis", .module = b.dependency("aegis", .{ .target = target, .optimize = optimize }).module("aegis") },
@@ -419,6 +438,7 @@ fn suite(b: *std.Build, p: *std.Build, patched: std.Build.LazyPath, target: std.
     // The surface check reads the header translated as `zrecast_h`, on the
     // test module alone, never on the shipped one.
     const header = b.addTranslateC(.{ .root_source_file = p.path("ffi/zrecast.h"), .target = target, .optimize = optimize, .link_libc = true });
+    header.addIncludePath(versionHeader(p).dirname());
     tests.root_module.addImport("zrecast_h", header.createModule());
     // The sanitized C++ calls into the sanitizer's runtime, which Zig
     // bundles by itself only into a Debug compilation.

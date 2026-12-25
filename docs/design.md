@@ -194,11 +194,10 @@ corridors), so upstream's documentation stays usable as this package's.
 - Memory routes through the process-wide allocator seam
   (`setAllocator`/`resetAllocator`), which `tests/c_smoke.c` proves is in use
   by counting.
-- The version has one home, `build.zig.zon`. The `ZRC_VERSION_*` macros in
-  `ffi/zrecast.h` restate it for C consumers, and the "version reporting is
-  wired up" test compares what they compiled to against the `.zon` string.
-- Build options are declared once and mirrored into a Zig `options` module,
-  so the wrapper cannot disagree with how the C++ was compiled.
+- The version has one home, `build.zig.zon`. The build writes the
+  `ZRC_VERSION_*` macros from it into `zrecast_version.h`, which it installs
+  beside `ffi/zrecast.h`, and the "version reporting is wired up" test compares
+  what they compiled to against the `.zon` string.
 
 ## The bound surface
 
