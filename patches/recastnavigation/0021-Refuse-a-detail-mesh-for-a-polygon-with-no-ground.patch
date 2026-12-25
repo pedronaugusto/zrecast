@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:00:00 +0000
+Subject: [PATCH 21/21] Refuse a detail mesh for a polygon with no ground
+
+seedArrayWithPolyCenter looks for a span near the polygon's corners and asserts
+that it found one. In a build without asserts it went on with span -1: it read
+before the field's spans, and wrote one height before the polygon's patch. The
+mesh of another field of the same size gets there, and so do contours read from
+a file.
+
+rcBuildPolyMeshDetail now logs that and returns false, as it does for its other
+failures: a patch without heights would give the polygon the highest there is.
+
+Evidence: zrecast's src/integration_test.zig, "a detail mesh is not built where
+the field has no ground"; without this patch it reads and writes outside
+(measured, 2026-12-25).
+---
+ Recast/Source/RecastMeshDetail.cpp | 21 +++++++++++++++------
+ 1 file changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/Recast/Source/RecastMeshDetail.cpp b/Recast/Source/RecastMeshDetail.cpp
+index 4b4a778..f42237c 100644
+--- a/Recast/Source/RecastMeshDetail.cpp
++++ b/Recast/Source/RecastMeshDetail.cpp
+@@ -885,7 +885,9 @@ static bool buildPolyDetail(rcContext* ctx, const float* in, const int nin,
+ 	return true;
+ }
+ 
+-static void seedArrayWithPolyCenter(rcContext* ctx, const rcCompactHeightfield& chf,
++/// False when no span is near a corner of the polygon: the field has no ground
++/// where the mesh has a polygon, as one it was not built from may not.
++static bool seedArrayWithPolyCenter(rcContext* ctx, const rcCompactHeightfield& chf,
+ 									const unsigned short* poly, const int npoly,
+ 									const unsigned short* verts, const int bs,
+ 									rcHeightPatch& hp, rcIntArray& array)
+@@ -928,7 +930,11 @@ static void seedArrayWithPolyCenter(rcContext* ctx, const rcCompactHeightfield&
+ 		}
+ 	}
+ 	
+-	rcAssert(startSpanIndex != -1);
++	if (startSpanIndex == -1)
++	{
++		ctx->log(RC_LOG_ERROR, "seedArrayWithPolyCenter: The field has no ground at a corner of the polygon.");
++		return false;
++	}
+ 	// Find center of the polygon
+ 	int pcx = 0, pcy = 0;
+ 	for (int j = 0; j < npoly; ++j)
+@@ -1015,6 +1021,7 @@ static void seedArrayWithPolyCenter(rcContext* ctx, const rcCompactHeightfield&
+ 	memset(hp.data, 0xff, sizeof(unsigned short)*hp.width*hp.height);
+ 	const rcCompactSpan& cs = chf.spans[ci];
+ 	hp.data[cx-hp.xmin+(cy-hp.ymin)*hp.width] = cs.y;
++	return true;
+ }
+ 
+ 
+@@ -1026,7 +1033,7 @@ static void push3(rcIntArray& queue, int v1, int v2, int v3)
+ 	queue[queue.size() - 1] = v3;
+ }
+ 
+-static void getHeightData(rcContext* ctx, const rcCompactHeightfield& chf,
++static bool getHeightData(rcContext* ctx, const rcCompactHeightfield& chf,
+ 						  const unsigned short* poly, const int npoly,
+ 						  const unsigned short* verts, const int bs,
+ 						  rcHeightPatch& hp, rcIntArray& queue,
+@@ -1094,8 +1101,8 @@ static void getHeightData(rcContext* ctx, const rcCompactHeightfield& chf,
+ 	// if the polygon does not contain any points from the current region (rare, but happens)
+ 	// or if it could potentially be overlapping polygons of the same region,
+ 	// then use the center as the seed point.
+-	if (empty)
+-		seedArrayWithPolyCenter(ctx, chf, poly, npoly, verts, bs, hp, queue);
++	if (empty && !seedArrayWithPolyCenter(ctx, chf, poly, npoly, verts, bs, hp, queue))
++		return false;
+ 	
+ 	static const int RETRACT_SIZE = 256;
+ 	int head = 0;
+@@ -1141,6 +1148,7 @@ static void getHeightData(rcContext* ctx, const rcCompactHeightfield& chf,
+ 			push3(queue, ax, ay, ai);
+ 		}
+ 	}
++	return true;
+ }
+ 
+ static unsigned char getEdgeFlags(const float* va, const float* vb,
+@@ -1300,7 +1308,8 @@ bool rcBuildPolyMeshDetail(rcContext* ctx, const rcPolyMesh& mesh, const rcCompa
+ 		hp.ymin = bounds[i*4+2];
+ 		hp.width = bounds[i*4+1]-bounds[i*4+0];
+ 		hp.height = bounds[i*4+3]-bounds[i*4+2];
+-		getHeightData(ctx, chf, p, npoly, mesh.verts, borderSize, hp, arr, mesh.regs[i]);
++		if (!getHeightData(ctx, chf, p, npoly, mesh.verts, borderSize, hp, arr, mesh.regs[i]))
++			return false;
+ 		
+ 		// Build detail mesh.
+ 		int nverts = 0;

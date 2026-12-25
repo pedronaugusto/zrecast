@@ -10557,6 +10557,29 @@ test "a bake that samples no detail has the polygons' own triangles" {
     try std.testing.expect(mesh.polyCount() > 0);
 }
 
+test "a detail mesh is not built where the field has no ground" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    const ground = try dumpField(12);
+    defer ground.deinit();
+    const field = try zrecast.CompactHeightfield.init(null, 2, 1, ground, &failure);
+    defer field.deinit();
+    try field.buildRegions(null, .monotone, 0, 0, 0, &failure);
+    const contours = try zrecast.ContourSet.init(null, field, 1.3, 12, .{}, &failure);
+    defer contours.deinit();
+    const mesh = try zrecast.PolyMesh.initEmpty(&failure);
+    defer mesh.deinit();
+    try zrecast.polyMeshBuild(null, contours, 6, mesh, &failure);
+    // As wide, and with nothing in it but one cell's ground.
+    const bare = try zrecast.Heightfield.init(null, 12, 12, .{ 0, 0, 0 }, .{ 3.6, 8, 3.6 }, 0.3, 0.2, &failure);
+    defer bare.deinit();
+    try bare.addSpan(null, 6, 6, 0, 2, zrecast.area_walkable, 1, &failure);
+    const other = try zrecast.CompactHeightfield.init(null, 2, 1, bare, &failure);
+    defer other.deinit();
+    try expectRefusal(error.BakeFailed, &failure, zrecast.polyMeshBuildDetail(null, mesh, other, 1, 1, &failure));
+}
+
 test "a detail mesh is not built from a field smaller than the mesh" {
     var failure: zrecast.Failure = .{};
     zrecast.setAllocator(std.testing.allocator);
