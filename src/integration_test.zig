@@ -10248,6 +10248,40 @@ test "floors of striped ground bake by layer regions" {
     try bakeStripes(.layers);
 }
 
+test "contours whose polygons leave no outline are made into none" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    // A set's dump: three triangles round one vertex that is to be removed,
+    // whose far sides, a to b, c to b and a to c, do not follow on.
+    const removed = [4]i32{ 4, 0, 4, 0x10000 };
+    const a = [4]i32{ 0, 0, 0, 0 };
+    const b = [4]i32{ 8, 0, 0, 0 };
+    const over = [4]i32{ 4, 0, 8, 0 };
+    var stream = MemoryStream.init(gpa, true);
+    defer stream.deinit();
+    const tag = [_]i32{ @as(i32, 'c') << 24 | @as(i32, 's') << 16 | @as(i32, 'e') << 8 | 't', 2, 3 };
+    try std.testing.expect(stream.write(std.mem.asBytes(&tag)));
+    try std.testing.expect(stream.write(std.mem.asBytes(&[_]f32{ 0, 0, 0, 2.4, 1, 2.4, 0.3, 0.2 })));
+    try std.testing.expect(stream.write(std.mem.asBytes(&[_]i32{ 8, 8, 0 })));
+    for ([_][3][4]i32{ .{ removed, a, b }, .{ removed, over, b }, .{ removed, a, over } }) |triangle| {
+        try std.testing.expect(stream.write(std.mem.asBytes(&[_]i32{ 3, 0 })));
+        try std.testing.expect(stream.write(std.mem.asBytes(&@as(u16, 1))));
+        try std.testing.expect(stream.write(&.{zrecast.area_walkable}));
+        try std.testing.expect(stream.write(std.mem.asBytes(&triangle)));
+    }
+    stream.rewind();
+    const contours = try zrecast.readContourSet(zrecast.FileIo.of(&stream), &failure);
+    defer contours.deinit();
+    const mesh = try zrecast.PolyMesh.initEmpty(&failure);
+    defer mesh.deinit();
+    try zrecast.polyMeshBuild(null, contours, 6, mesh, &failure);
+    const info = try mesh.info(&failure);
+    try std.testing.expectEqual(@as(@TypeOf(info.poly_count), 0), info.poly_count);
+    try std.testing.expectEqual(@as(@TypeOf(info.vert_count), 3), info.vert_count);
+}
+
 test "a detail mesh is not built from a field smaller than the mesh" {
     var failure: zrecast.Failure = .{};
     zrecast.setAllocator(std.testing.allocator);

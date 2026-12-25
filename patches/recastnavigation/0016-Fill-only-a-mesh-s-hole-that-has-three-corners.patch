@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Fill only a mesh's hole that has three corners
+
+removeVertex deletes the polygons round a vertex and triangulates the outline
+they leave. When their edges do not join up the outline it follows can have two
+corners, or one. triangulate's loop does not run for those, and it then appends
+the last triangle from three indices, of which the array holds two or one: a
+read past it, and an index of whatever is there into the outline's arrays.
+
+Fewer than three corners now give no triangle, as the tile cache builder's copy
+of the function does since the patch before.
+
+Evidence: zrecast's src/integration_test.zig, "contours whose polygons leave no
+outline are made into none", reads three contours round one vertex, of which
+one is wound the other way; without this patch the build reads past the outline
+(measured, 2026-12-25). Contours traced from a field were not seen to do it.
+---
+ Recast/Source/RecastMesh.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/Recast/Source/RecastMesh.cpp b/Recast/Source/RecastMesh.cpp
+index c2c0d51..debc860 100644
+--- a/Recast/Source/RecastMesh.cpp
++++ b/Recast/Source/RecastMesh.cpp
+@@ -340,6 +340,10 @@ static int triangulate(int n, const int* verts, int* indices, int* tris)
+ 	int ntris = 0;
+ 	int* dst = tris;
+ 	
++	// Fewer than three corners enclose nothing.
++	if (n < 3)
++		return 0;
++	
+ 	// The last bit of the index is used to indicate if the vertex can be removed.
+ 	for (int i = 0; i < n; i++)
+ 	{
