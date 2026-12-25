@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:00:00 +0000
+Subject: [PATCH 18/21] Number a mesh's edges in thirty-two bits
+
+buildMeshAdjacency numbers the edges in sixteen bits. A mesh within the 65535
+vertices and polygons it may have can have half as many edges again, and one
+past the 65535th was filed under another's number: its polygons were given no
+neighbour across it, or the wrong one, and the build succeeded. A path does not
+cross such an edge.
+
+The numbers are the function's own and are ints now. The tile cache builder's
+copy refuses a mesh with that many.
+
+Evidence: zrecast's src/integration_test.zig, "a mesh of more than 65535 edges
+knows every neighbour"; without this patch polygons lack theirs (measured,
+2026-12-25).
+---
+ Recast/Source/RecastMesh.cpp | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/Recast/Source/RecastMesh.cpp b/Recast/Source/RecastMesh.cpp
+index debc860..6865662 100644
+--- a/Recast/Source/RecastMesh.cpp
++++ b/Recast/Source/RecastMesh.cpp
+@@ -37,10 +37,12 @@ static bool buildMeshAdjacency(unsigned short* polys, const int npolys,
+ 	// https://web.archive.org/web/20080704083314/http://www.terathon.com/code/edges.php
+ 	
+ 	int maxEdgeCount = npolys*vertsPerPoly;
+-	unsigned short* firstEdge = (unsigned short*)rcAlloc(sizeof(unsigned short)*(nverts + maxEdgeCount), RC_ALLOC_TEMP);
++	// An edge's number, or -1 for none: a mesh whose vertices and polygons are
++	// numbered in sixteen bits has more edges than those number.
++	int* firstEdge = (int*)rcAlloc(sizeof(int)*(nverts + maxEdgeCount), RC_ALLOC_TEMP);
+ 	if (!firstEdge)
+ 		return false;
+-	unsigned short* nextEdge = firstEdge + nverts;
++	int* nextEdge = firstEdge + nverts;
+ 	int edgeCount = 0;
+ 	
+ 	rcEdge* edges = (rcEdge*)rcAlloc(sizeof(rcEdge)*maxEdgeCount, RC_ALLOC_TEMP);
+@@ -51,7 +53,7 @@ static bool buildMeshAdjacency(unsigned short* polys, const int npolys,
+ 	}
+ 	
+ 	for (int i = 0; i < nverts; i++)
+-		firstEdge[i] = RC_MESH_NULL_IDX;
++		firstEdge[i] = -1;
+ 	
+ 	for (int i = 0; i < npolys; ++i)
+ 	{
+@@ -72,7 +74,7 @@ static bool buildMeshAdjacency(unsigned short* polys, const int npolys,
+ 				edge.polyEdge[1] = 0;
+ 				// Insert edge
+ 				nextEdge[edgeCount] = firstEdge[v0];
+-				firstEdge[v0] = (unsigned short)edgeCount;
++				firstEdge[v0] = edgeCount;
+ 				edgeCount++;
+ 			}
+ 		}
+@@ -88,7 +90,7 @@ static bool buildMeshAdjacency(unsigned short* polys, const int npolys,
+ 			unsigned short v1 = (j+1 >= vertsPerPoly || t[j+1] == RC_MESH_NULL_IDX) ? t[0] : t[j+1];
+ 			if (v0 > v1)
+ 			{
+-				for (unsigned short e = firstEdge[v1]; e != RC_MESH_NULL_IDX; e = nextEdge[e])
++				for (int e = firstEdge[v1]; e != -1; e = nextEdge[e])
+ 				{
+ 					rcEdge& edge = edges[e];
+ 					if (edge.vert[1] == v0 && edge.poly[0] == edge.poly[1])

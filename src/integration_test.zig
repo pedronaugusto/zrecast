@@ -10409,6 +10409,69 @@ test "an outline joined to its holes does not cross itself, whatever memory held
     }
 }
 
+test "a mesh of more than 65535 edges knows every neighbour" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    // A set's dump: strips four cells by one side by side, a corner at every
+    // cell, which triangles alone make into three edges for each two corners.
+    const columns = 80;
+    const rows = 80;
+    var stream = MemoryStream.init(gpa, true);
+    defer stream.deinit();
+    const tag = [_]i32{ @as(i32, 'c') << 24 | @as(i32, 's') << 16 | @as(i32, 'e') << 8 | 't', 2, columns * rows };
+    try std.testing.expect(stream.write(std.mem.asBytes(&tag)));
+    try std.testing.expect(stream.write(std.mem.asBytes(&[_]f32{ 0, 0, 0, 96, 1, 24, 0.3, 0.2 })));
+    try std.testing.expect(stream.write(std.mem.asBytes(&[_]i32{ 4 * columns, rows, 0 })));
+    for (0..rows) |row| for (0..columns) |column| {
+        const x: i32 = @intCast(4 * column);
+        const z: i32 = @intCast(row);
+        var strip: [10][4]i32 = undefined;
+        for (0..5) |i| {
+            const along: i32 = @intCast(i);
+            strip[i] = .{ x + along, 0, z + 1, 0 };
+            strip[9 - i] = .{ x + along, 0, z, 0 };
+        }
+        try std.testing.expect(stream.write(std.mem.asBytes(&[_]i32{ 10, 0 })));
+        try std.testing.expect(stream.write(std.mem.asBytes(&@as(u16, 1))));
+        try std.testing.expect(stream.write(&.{zrecast.area_walkable}));
+        try std.testing.expect(stream.write(std.mem.asBytes(&strip)));
+    };
+    stream.rewind();
+    const contours = try zrecast.readContourSet(zrecast.FileIo.of(&stream), &failure);
+    defer contours.deinit();
+    const mesh = try zrecast.PolyMesh.initEmpty(&failure);
+    defer mesh.deinit();
+    try zrecast.polyMeshBuild(null, contours, 3, mesh, &failure);
+
+    const count: usize = @intCast((try mesh.info(&failure)).poly_count);
+    try std.testing.expectEqual(@as(usize, columns * rows * 8), count);
+    const polys = try gpa.alloc(u16, count * 6);
+    defer gpa.free(polys);
+    try mesh.polys(0, polys, &failure);
+    var alone: usize = 0;
+    var joined: usize = 0;
+    for (0..count) |i| for (0..3) |edge| {
+        const neighbour = polys[i * 6 + 3 + edge];
+        if (neighbour == c.mesh_null_idx) {
+            alone += 1;
+            continue;
+        }
+        joined += 1;
+        // It has the same edge the other way round, and this polygon there.
+        const a = polys[i * 6 + edge];
+        const b = polys[i * 6 + (edge + 1) % 3];
+        const other = polys[@as(usize, neighbour) * 6 ..][0..6];
+        for (0..3) |back| {
+            if (other[back] == b and other[(back + 1) % 3] == a and other[3 + back] == i) break;
+        } else return error.WrongNeighbour;
+    };
+    // The whole ground's own sides are all that has nothing across it.
+    try std.testing.expectEqual(@as(usize, 2 * (4 * columns + rows)), alone);
+    try std.testing.expect(joined / 2 + alone > 65535);
+}
+
 test "contours whose polygons leave no outline are made into none" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;

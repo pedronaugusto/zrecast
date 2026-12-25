@@ -708,6 +708,7 @@ patched; it is in [Known upstream behaviour](#known-upstream-behaviour).
 | `0015` | `rcBuildRegionsMonotone`, `rcBuildLayerRegions` and `rcBuildHeightfieldLayers` keep one sweep for each run of connected spans in a row in an array as long as the field is wide (`RecastRegion.cpp:1371`, `:1680`, `RecastLayers.cpp:123`), so a row with a run on each of several floors wrote past it; the property over compact heightfield dumps found it. |
 | `0016` | `removeVertex` handed an outline of one or two corners to `triangulate` (`RecastMesh.cpp:338`, `:855`), which reads three: past the outline, and then into its arrays by what was there. It is the defect `0010` closes in the tile cache's copy; contours read from a dump reach it. |
 | `0017` | `mergeHoles` left out of a diagonal's crossing test the edges at `diags[i].vert`, the hole's number, where the diagonal is `diags[j]` (`RecastContour.cpp:780`), so an outline could be joined to a hole across itself, and for a hole numbered past the diagonals by a value nobody had written. The array of diagonals had no room for the two vertices each hole joined adds to the outline. |
+| `0018` | `buildMeshAdjacency` numbered a mesh's edges in sixteen bits (`RecastMesh.cpp:40-91`), which a mesh within its limit of vertices and polygons has more of, so polygons lacked neighbours without a word. |
 
 ### Compile-time configuration
 
