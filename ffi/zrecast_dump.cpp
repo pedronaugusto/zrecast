@@ -122,8 +122,10 @@ ZrcResult GatherTag(Gathered* dump, int32_t magic, int32_t version) {
   return found == version ? ZRC_OK : ZRC_ERR_BAD_FORMAT;
 }
 
+/// Below the limit and not at it: sixteen bytes for each of 1 << 28 vertices is
+/// 0 in a size_t of thirty-two bits.
 bool IsCount(int32_t count) {
-  return count >= 0 && count <= zrc::kMaxTriMeshCount;
+  return count >= 0 && count < zrc::kMaxTriMeshCount;
 }
 
 /// Gathers a contour set's bytes, in the order duReadContourSet reads them.
@@ -133,7 +135,11 @@ ZrcResult GatherContourSet(Gathered* dump) {
   int32_t contours = 0;
   result = dump->take(&contours);
   if (result != ZRC_OK) return result;
-  if (!IsCount(contours)) return ZRC_ERR_BAD_FORMAT;
+  // A contour is more bytes in memory than the fewest it is in a stream.
+  if (!IsCount(contours) ||
+      static_cast<size_t>(contours) > SIZE_MAX / sizeof(rcContour)) {
+    return ZRC_ERR_BAD_FORMAT;
+  }
   // bmin, bmax, cs, ch, width, height, borderSize.
   result = dump->gather(sizeof(float) * 8 + sizeof(int32_t) * 3);
   for (int32_t i = 0; result == ZRC_OK && i < contours; ++i) {
@@ -237,12 +243,23 @@ bool IsCompactHeightfield(const rcCompactHeightfield& chf) {
   for (int i = 0; i < chf.spanCount; ++i) {
     if (chf.areas[i] >= ZRC_MAX_AREAS) return false;
   }
+  // Each span is one cell's: a stage sizes its arrays by the field's spans and
+  // fills them by the cells'. A build numbers them cell after cell, and gives a
+  // cell of none 0 or the number the next would have.
+  int next = 0;
+  for (int i = 0; i < chf.width * chf.height; ++i) {
+    const int index = static_cast<int>(chf.cells[i].index);
+    const int count = static_cast<int>(chf.cells[i].count);
+    if (index != next && (count != 0 || index != 0)) return false;
+    next += count;
+    if (next > chf.spanCount) return false;
+  }
+  if (next != chf.spanCount) return false;
   for (int z = 0; z < chf.height; ++z) {
     for (int x = 0; x < chf.width; ++x) {
       const rcCompactCell& cell = chf.cells[x + z * chf.width];
       const int first = static_cast<int>(cell.index);
       const int end = first + static_cast<int>(cell.count);
-      if (end > chf.spanCount) return false;
       for (int i = first; i < end; ++i) {
         const rcCompactSpan& span = chf.spans[i];
         if (!zrc::SpanStaysInField(chf, x, z, span.reg, span.con)) return false;

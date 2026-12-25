@@ -10748,6 +10748,25 @@ test "a dump cut anywhere is refused, and nothing of it handed back" {
     }
 }
 
+test "a field whose cells share a span is refused" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    const seeds = try DumpSeeds.init();
+    defer seeds.deinit();
+    // One pair of cells on a span, and every cell of the field on one.
+    for ([_]bool{ false, true }) |all| {
+        var stream = MemoryStream.init(gpa, true);
+        defer stream.deinit();
+        try std.testing.expect(stream.write(seeds.shared));
+        const cells = stream.bytes.items[DumpSeeds.cells_at..][0 .. 12 * 12 * 4];
+        if (all) for (0..12 * 12) |i| @memcpy(cells[i * 4 ..][0..4], seeds.shared[DumpSeeds.cells_at..][0..4]);
+        stream.rewind();
+        try expectRefusal(error.BadFormat, &failure, zrecast.readCompactHeightfield(zrecast.FileIo.of(&stream), &failure));
+    }
+}
+
 test "a dump read out of memory gives everything back" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;
@@ -10837,7 +10856,12 @@ fn dumpField(side: i32) !zrecast.Heightfield {
 /// property.
 const DumpSeeds = struct {
     field: []const u8,
+    /// The field's, with its second cell given the first one's spans.
+    shared: []const u8,
     contours: []const u8,
+
+    /// Where a field's cells start in its dump, a u32 each.
+    const cells_at = 72;
 
     fn init() !DumpSeeds {
         var failure: zrecast.Failure = .{};
@@ -10859,22 +10883,27 @@ const DumpSeeds = struct {
         try zrecast.dumpCompactHeightfield(compact, zrecast.FileIo.of(&stream), &failure);
         const kept = try keep(stream.bytes.items);
         errdefer release(kept);
+        const cells = stream.bytes.items[cells_at..];
+        @memcpy(cells[4..8], cells[0..4]);
+        const shared = try keep(stream.bytes.items);
+        errdefer release(shared);
         stream.bytes.clearRetainingCapacity();
         try zrecast.dumpContourSet(contours, zrecast.FileIo.of(&stream), &failure);
-        return .{ .field = kept, .contours = try keep(stream.bytes.items) };
+        return .{ .field = kept, .shared = shared, .contours = try keep(stream.bytes.items) };
     }
 
     fn deinit(seeds: DumpSeeds) void {
         release(seeds.field);
+        release(seeds.shared);
         release(seeds.contours);
     }
 };
 
 /// A case's bytes as a stream to read.
-fn dumpStream(case: *shakedown.Case, seed: []const u8) !MemoryStream {
+fn dumpStream(case: *shakedown.Case, seeds: []const []const u8) !MemoryStream {
     var stream = MemoryStream.init(case.gpa, true);
     errdefer stream.deinit();
-    try stream.bytes.appendSlice(case.gpa, try caseBytes(case, &.{seed}));
+    try stream.bytes.appendSlice(case.gpa, try caseBytes(case, seeds));
     stream.rewind();
     return stream;
 }
@@ -10887,7 +10916,7 @@ fn anyFieldDump(count: *ReadCount, case: *shakedown.Case) !void {
     var failure: zrecast.Failure = .{};
     zrecast.setAllocator(std.testing.allocator);
     defer zrecast.resetAllocator();
-    var stream = try dumpStream(case, count.seeds.field);
+    var stream = try dumpStream(case, &.{ count.seeds.field, count.seeds.shared });
     defer stream.deinit();
     const field = zrecast.readCompactHeightfield(zrecast.FileIo.of(&stream), &failure) catch |e| {
         try std.testing.expectEqual(error.BadFormat, e);
@@ -10927,7 +10956,7 @@ fn anyContourDump(count: *ReadCount, case: *shakedown.Case) !void {
     var failure: zrecast.Failure = .{};
     zrecast.setAllocator(std.testing.allocator);
     defer zrecast.resetAllocator();
-    var stream = try dumpStream(case, count.seeds.contours);
+    var stream = try dumpStream(case, &.{count.seeds.contours});
     defer stream.deinit();
     const contours = zrecast.readContourSet(zrecast.FileIo.of(&stream), &failure) catch |e| {
         try std.testing.expectEqual(error.BadFormat, e);
