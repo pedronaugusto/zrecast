@@ -10179,6 +10179,45 @@ test "a detail mesh is not built from a field smaller than the mesh" {
     try zrecast.polyMeshBuildDetail(null, mesh, field, 1, 1, &failure);
 }
 
+test "a volume that reaches far past the field covers it" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    const field = try dumpField(12);
+    defer field.deinit();
+    const compact = try zrecast.CompactHeightfield.init(null, 2, 1, field, &failure);
+    defer compact.deinit();
+    const areas = try gpa.alloc(u8, @intCast((try compact.info(&failure)).span_count));
+    defer gpa.free(areas);
+
+    // The sides in xz a volume's edge and a cylinder's radius, and the height
+    // from as far below to as far above.
+    for ([_]f32{ 1e17, 1e18 }) |far| {
+        const corners = [_]f32{ -far, 0, -far, -far, 0, far, far, 0, far, far, 0, -far };
+        const volumes = [_]zrecast.AreaVolume{
+            zrecast.boxVolume(5, -far, far, .{ -far, -far }, .{ far, far }),
+            try zrecast.convexVolume(6, -far, far, &corners, &failure),
+            zrecast.cylinderVolume(7, -far, far, .{ 0, 0 }, far),
+            // Beside it on one axis, and above it, they cover nothing.
+            zrecast.boxVolume(8, -far, far, .{ far / 2, -far }, .{ far, far }),
+            zrecast.boxVolume(9, far / 2, far, .{ -far, -far }, .{ far, far }),
+            zrecast.boxVolume(10, -far, -far / 2, .{ -far, -far }, .{ far, far }),
+        };
+        for (volumes, [_]u8{ 5, 6, 7, 7, 7, 7 }) |volume, expected| {
+            try compact.markAreas(null, .{ .volumes = &.{volume} }, &failure);
+            try compact.areas(0, areas, &failure);
+            for (areas) |area| try std.testing.expectEqual(expected, area);
+        }
+        // Half of it: what is on the field's far side of the edge keeps its own.
+        try compact.markAreas(null, .{ .volumes = &.{zrecast.boxVolume(11, -far, far, .{ 6 * 0.3, -far }, .{ far, far })} }, &failure);
+        try compact.areas(0, areas, &failure);
+        const marked = std.mem.countScalar(u8, areas, 11);
+        try std.testing.expect(marked > 0 and marked < areas.len);
+        try compact.markAreas(null, .{ .volumes = &.{volumes[2]} }, &failure);
+    }
+}
+
 /// A square of ground `side` cells wide at uneven heights, some of it missing.
 fn dumpField(side: i32) !zrecast.Heightfield {
     var failure: zrecast.Failure = .{};

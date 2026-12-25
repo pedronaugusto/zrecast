@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Hold a marked volume to the field before it is an int
+
+rcMarkBoxArea, rcMarkConvexPolyArea and rcMarkCylinderArea convert the cell
+each side of the volume falls in from float to int with no bound. A side more
+cells away than an int counts has no defined conversion; x86 gives the lowest
+int for it, so the far side of a volume that covers the whole field lay before
+its first cell and the marker returned without marking anything.
+
+The cell is held to one before the field and one past it before it is
+converted. The markers tell no cells apart outside of that, and every volume
+whose conversion was defined marks what it did.
+
+Evidence: zrecast's src/integration_test.zig, "a volume that reaches far past
+the field covers it", marks a field with a box, a convex polygon and a
+cylinder whose sides are 1e17 away; without this patch none marks a span
+(measured, 2026-12-25, x86_64-windows).
+---
+ Recast/Source/RecastArea.cpp | 44 +++++++++++++++++++++---------------
+ 1 file changed, 26 insertions(+), 18 deletions(-)
+
+diff --git a/Recast/Source/RecastArea.cpp b/Recast/Source/RecastArea.cpp
+index 07fb021..7754e44 100644
+--- a/Recast/Source/RecastArea.cpp
++++ b/Recast/Source/RecastArea.cpp
+@@ -25,6 +25,14 @@
+ #include "RecastAlloc.h"
+ #include "RecastAssert.h"
+ 
++/// The cell a distance from the field's corner falls in, held to one before the
++/// first and one past the last of @p count. Every cell outside the field is the
++/// same to a marker, and a float past an int's range has no conversion.
++static int cellInOrBesideField(const float distance, const float size, const int count)
++{
++	return (int)rcClamp(distance / size, -1.0f, (float)count);
++}
++
+ /// @par 
+ /// 
+ /// Basically, any spans that are closer to a boundary or obstruction than the specified radius 
+@@ -319,12 +327,12 @@ void rcMarkBoxArea(rcContext* ctx, const float* bmin, const float* bmax, unsigne
+ 	
+ 	rcScopedTimer timer(ctx, RC_TIMER_MARK_BOX_AREA);
+ 
+-	int minx = (int)((bmin[0]-chf.bmin[0])/chf.cs);
+-	int miny = (int)((bmin[1]-chf.bmin[1])/chf.ch);
+-	int minz = (int)((bmin[2]-chf.bmin[2])/chf.cs);
+-	int maxx = (int)((bmax[0]-chf.bmin[0])/chf.cs);
+-	int maxy = (int)((bmax[1]-chf.bmin[1])/chf.ch);
+-	int maxz = (int)((bmax[2]-chf.bmin[2])/chf.cs);
++	int minx = cellInOrBesideField(bmin[0]-chf.bmin[0], chf.cs, chf.width);
++	int miny = cellInOrBesideField(bmin[1]-chf.bmin[1], chf.ch, 0xffff + 1);
++	int minz = cellInOrBesideField(bmin[2]-chf.bmin[2], chf.cs, chf.height);
++	int maxx = cellInOrBesideField(bmax[0]-chf.bmin[0], chf.cs, chf.width);
++	int maxy = cellInOrBesideField(bmax[1]-chf.bmin[1], chf.ch, 0xffff + 1);
++	int maxz = cellInOrBesideField(bmax[2]-chf.bmin[2], chf.cs, chf.height);
+ 	
+ 	if (maxx < 0) return;
+ 	if (minx >= chf.width) return;
+@@ -396,12 +404,12 @@ void rcMarkConvexPolyArea(rcContext* ctx, const float* verts, const int nverts,
+ 	bmin[1] = hmin;
+ 	bmax[1] = hmax;
+ 
+-	int minx = (int)((bmin[0]-chf.bmin[0])/chf.cs);
+-	int miny = (int)((bmin[1]-chf.bmin[1])/chf.ch);
+-	int minz = (int)((bmin[2]-chf.bmin[2])/chf.cs);
+-	int maxx = (int)((bmax[0]-chf.bmin[0])/chf.cs);
+-	int maxy = (int)((bmax[1]-chf.bmin[1])/chf.ch);
+-	int maxz = (int)((bmax[2]-chf.bmin[2])/chf.cs);
++	int minx = cellInOrBesideField(bmin[0]-chf.bmin[0], chf.cs, chf.width);
++	int miny = cellInOrBesideField(bmin[1]-chf.bmin[1], chf.ch, 0xffff + 1);
++	int minz = cellInOrBesideField(bmin[2]-chf.bmin[2], chf.cs, chf.height);
++	int maxx = cellInOrBesideField(bmax[0]-chf.bmin[0], chf.cs, chf.width);
++	int maxy = cellInOrBesideField(bmax[1]-chf.bmin[1], chf.ch, 0xffff + 1);
++	int maxz = cellInOrBesideField(bmax[2]-chf.bmin[2], chf.cs, chf.height);
+ 	
+ 	if (maxx < 0) return;
+ 	if (minx >= chf.width) return;
+@@ -542,12 +550,12 @@ void rcMarkCylinderArea(rcContext* ctx, const float* pos,
+ 	bmax[2] = pos[2] + r;
+ 	const float r2 = r*r;
+ 	
+-	int minx = (int)((bmin[0]-chf.bmin[0])/chf.cs);
+-	int miny = (int)((bmin[1]-chf.bmin[1])/chf.ch);
+-	int minz = (int)((bmin[2]-chf.bmin[2])/chf.cs);
+-	int maxx = (int)((bmax[0]-chf.bmin[0])/chf.cs);
+-	int maxy = (int)((bmax[1]-chf.bmin[1])/chf.ch);
+-	int maxz = (int)((bmax[2]-chf.bmin[2])/chf.cs);
++	int minx = cellInOrBesideField(bmin[0]-chf.bmin[0], chf.cs, chf.width);
++	int miny = cellInOrBesideField(bmin[1]-chf.bmin[1], chf.ch, 0xffff + 1);
++	int minz = cellInOrBesideField(bmin[2]-chf.bmin[2], chf.cs, chf.height);
++	int maxx = cellInOrBesideField(bmax[0]-chf.bmin[0], chf.cs, chf.width);
++	int maxy = cellInOrBesideField(bmax[1]-chf.bmin[1], chf.ch, 0xffff + 1);
++	int maxz = cellInOrBesideField(bmax[2]-chf.bmin[2], chf.cs, chf.height);
+ 	
+ 	if (maxx < 0) return;
+ 	if (minx >= chf.width) return;
