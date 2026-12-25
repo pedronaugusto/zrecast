@@ -38,12 +38,27 @@ bool IsPrimitive(ZrcDebugDrawPrimitive prim) {
 
 /// Every float a shape's geometry is built from has to be finite: upstream
 /// multiplies and adds them straight into the vertices it emits, so a NaN
-/// reaches a host's vertex buffer rather than being caught anywhere.
+/// reaches a host's vertex buffer rather than being caught anywhere. This is
+/// for its sizes; ArePositions is for its corners.
 bool AllFinite(const float* values, int count) {
   for (int i = 0; i < count; ++i) {
     if (!zrc::IsFinite(values[i])) return false;
   }
   return true;
+}
+
+bool ArePositions(const float* points, int count) {
+  for (int i = 0; i < count; ++i) {
+    if (!zrc::IsPosition(points + i * 3)) return false;
+  }
+  return true;
+}
+
+/// A 0..1 channel, held to it: a float past what a byte holds has no defined
+/// conversion to one, and NaN is none at all.
+float Channel(float value) {
+  if (!(value > 0.f)) return 0.f;
+  return value < 1.f ? value : 1.f;
 }
 
 }  // namespace
@@ -110,7 +125,7 @@ ZRC_API uint32_t zrcDebugRgba(int32_t r, int32_t g, int32_t b, int32_t a) {
 }
 
 ZRC_API uint32_t zrcDebugRgbaFloat(float r, float g, float b, float a) {
-  return duRGBAf(r, g, b, a);
+  return duRGBAf(Channel(r), Channel(g), Channel(b), Channel(a));
 }
 
 ZRC_API uint32_t zrcDebugIntToCol(int32_t i, int32_t a) {
@@ -155,7 +170,9 @@ ZRC_API ZrcResult zrcDebugDrawBoxWire(const ZrcDebugDraw* dd, float minx,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float box[7] = {minx, miny, minz, maxx, maxy, maxz, line_width};
-  if (!AllFinite(box, 7)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(box, 2) || !AllFinite(box + 6, 1)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   zrc::HostDebugDraw draw(*dd);
   duDebugDrawBoxWire(&draw, minx, miny, minz, maxx, maxy, maxz, col,
                      line_width);
@@ -169,7 +186,9 @@ ZRC_API ZrcResult zrcDebugDrawCylinderWire(const ZrcDebugDraw* dd, float minx,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float box[7] = {minx, miny, minz, maxx, maxy, maxz, line_width};
-  if (!AllFinite(box, 7)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(box, 2) || !AllFinite(box + 6, 1)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   zrc::HostDebugDraw draw(*dd);
   duDebugDrawCylinderWire(&draw, minx, miny, minz, maxx, maxy, maxz, col,
                           line_width);
@@ -183,7 +202,9 @@ ZRC_API ZrcResult zrcDebugDrawArc(const ZrcDebugDraw* dd, float x0, float y0,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float args[10] = {x0, y0, z0, x1, y1, z1, h, as0, as1, line_width};
-  if (!AllFinite(args, 10)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(args, 2) || !AllFinite(args + 6, 4)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   zrc::HostDebugDraw draw(*dd);
   duDebugDrawArc(&draw, x0, y0, z0, x1, y1, z1, h, as0, as1, col, line_width);
   return ZRC_OK;
@@ -196,7 +217,9 @@ ZRC_API ZrcResult zrcDebugDrawArrow(const ZrcDebugDraw* dd, float x0, float y0,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float args[9] = {x0, y0, z0, x1, y1, z1, as0, as1, line_width};
-  if (!AllFinite(args, 9)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(args, 2) || !AllFinite(args + 6, 3)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   zrc::HostDebugDraw draw(*dd);
   duDebugDrawArrow(&draw, x0, y0, z0, x1, y1, z1, as0, as1, col, line_width);
   return ZRC_OK;
@@ -208,7 +231,9 @@ ZRC_API ZrcResult zrcDebugDrawCircle(const ZrcDebugDraw* dd, float x, float y,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float args[5] = {x, y, z, r, line_width};
-  if (!AllFinite(args, 5)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(args, 1) || !AllFinite(args + 3, 2)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   zrc::HostDebugDraw draw(*dd);
   duDebugDrawCircle(&draw, x, y, z, r, col, line_width);
   return ZRC_OK;
@@ -220,7 +245,9 @@ ZRC_API ZrcResult zrcDebugDrawCross(const ZrcDebugDraw* dd, float x, float y,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float args[5] = {x, y, z, size, line_width};
-  if (!AllFinite(args, 5)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(args, 1) || !AllFinite(args + 3, 2)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   zrc::HostDebugDraw draw(*dd);
   duDebugDrawCross(&draw, x, y, z, size, col, line_width);
   return ZRC_OK;
@@ -234,7 +261,7 @@ ZRC_API ZrcResult zrcDebugDrawBox(const ZrcDebugDraw* dd, float minx,
   if (check != ZRC_OK) return check;
   if (fcol == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   const float box[6] = {minx, miny, minz, maxx, maxy, maxz};
-  if (!AllFinite(box, 6)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(box, 2)) return ZRC_ERR_INVALID_ARGUMENT;
   zrc::HostDebugDraw draw(*dd);
   duDebugDrawBox(&draw, minx, miny, minz, maxx, maxy, maxz, fcol);
   return ZRC_OK;
@@ -246,7 +273,7 @@ ZRC_API ZrcResult zrcDebugDrawCylinder(const ZrcDebugDraw* dd, float minx,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float box[6] = {minx, miny, minz, maxx, maxy, maxz};
-  if (!AllFinite(box, 6)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(box, 2)) return ZRC_ERR_INVALID_ARGUMENT;
   zrc::HostDebugDraw draw(*dd);
   duDebugDrawCylinder(&draw, minx, miny, minz, maxx, maxy, maxz, col);
   return ZRC_OK;
@@ -259,7 +286,9 @@ ZRC_API ZrcResult zrcDebugDrawGridXZ(const ZrcDebugDraw* dd, float ox, float oy,
   if (check != ZRC_OK) return check;
   if (w < 0 || h < 0) return ZRC_ERR_INVALID_ARGUMENT;
   const float args[5] = {ox, oy, oz, size, line_width};
-  if (!AllFinite(args, 5)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(args, 1) || !AllFinite(args + 3, 2)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   zrc::HostDebugDraw draw(*dd);
   duDebugDrawGridXZ(&draw, ox, oy, oz, w, h, size, col, line_width);
   return ZRC_OK;
@@ -271,7 +300,7 @@ ZRC_API ZrcResult zrcDebugAppendBoxWire(const ZrcDebugDraw* dd, float minx,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float box[6] = {minx, miny, minz, maxx, maxy, maxz};
-  if (!AllFinite(box, 6)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(box, 2)) return ZRC_ERR_INVALID_ARGUMENT;
   zrc::HostDebugDraw draw(*dd);
   duAppendBoxWire(&draw, minx, miny, minz, maxx, maxy, maxz, col);
   return ZRC_OK;
@@ -284,7 +313,7 @@ ZRC_API ZrcResult zrcDebugAppendBoxPoints(const ZrcDebugDraw* dd, float minx,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float box[6] = {minx, miny, minz, maxx, maxy, maxz};
-  if (!AllFinite(box, 6)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(box, 2)) return ZRC_ERR_INVALID_ARGUMENT;
   zrc::HostDebugDraw draw(*dd);
   duAppendBoxPoints(&draw, minx, miny, minz, maxx, maxy, maxz, col);
   return ZRC_OK;
@@ -297,7 +326,7 @@ ZRC_API ZrcResult zrcDebugAppendCylinderWire(const ZrcDebugDraw* dd, float minx,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float box[6] = {minx, miny, minz, maxx, maxy, maxz};
-  if (!AllFinite(box, 6)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(box, 2)) return ZRC_ERR_INVALID_ARGUMENT;
   zrc::HostDebugDraw draw(*dd);
   duAppendCylinderWire(&draw, minx, miny, minz, maxx, maxy, maxz, col);
   return ZRC_OK;
@@ -310,7 +339,9 @@ ZRC_API ZrcResult zrcDebugAppendArc(const ZrcDebugDraw* dd, float x0, float y0,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float args[9] = {x0, y0, z0, x1, y1, z1, h, as0, as1};
-  if (!AllFinite(args, 9)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(args, 2) || !AllFinite(args + 6, 3)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   zrc::HostDebugDraw draw(*dd);
   duAppendArc(&draw, x0, y0, z0, x1, y1, z1, h, as0, as1, col);
   return ZRC_OK;
@@ -323,7 +354,9 @@ ZRC_API ZrcResult zrcDebugAppendArrow(const ZrcDebugDraw* dd, float x0,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float args[8] = {x0, y0, z0, x1, y1, z1, as0, as1};
-  if (!AllFinite(args, 8)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(args, 2) || !AllFinite(args + 6, 2)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   zrc::HostDebugDraw draw(*dd);
   duAppendArrow(&draw, x0, y0, z0, x1, y1, z1, as0, as1, col);
   return ZRC_OK;
@@ -334,7 +367,9 @@ ZRC_API ZrcResult zrcDebugAppendCircle(const ZrcDebugDraw* dd, float x, float y,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float args[4] = {x, y, z, r};
-  if (!AllFinite(args, 4)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(args, 1) || !AllFinite(args + 3, 1)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   zrc::HostDebugDraw draw(*dd);
   duAppendCircle(&draw, x, y, z, r, col);
   return ZRC_OK;
@@ -345,7 +380,9 @@ ZRC_API ZrcResult zrcDebugAppendCross(const ZrcDebugDraw* dd, float x, float y,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float args[4] = {x, y, z, size};
-  if (!AllFinite(args, 4)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(args, 1) || !AllFinite(args + 3, 1)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   zrc::HostDebugDraw draw(*dd);
   duAppendCross(&draw, x, y, z, size, col);
   return ZRC_OK;
@@ -359,7 +396,7 @@ ZRC_API ZrcResult zrcDebugAppendBox(const ZrcDebugDraw* dd, float minx,
   if (check != ZRC_OK) return check;
   if (fcol == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   const float box[6] = {minx, miny, minz, maxx, maxy, maxz};
-  if (!AllFinite(box, 6)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(box, 2)) return ZRC_ERR_INVALID_ARGUMENT;
   zrc::HostDebugDraw draw(*dd);
   duAppendBox(&draw, minx, miny, minz, maxx, maxy, maxz, fcol);
   return ZRC_OK;
@@ -371,7 +408,7 @@ ZRC_API ZrcResult zrcDebugAppendCylinder(const ZrcDebugDraw* dd, float minx,
   const ZrcResult check = ValidateDebugDraw(dd);
   if (check != ZRC_OK) return check;
   const float box[6] = {minx, miny, minz, maxx, maxy, maxz};
-  if (!AllFinite(box, 6)) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!ArePositions(box, 2)) return ZRC_ERR_INVALID_ARGUMENT;
   zrc::HostDebugDraw draw(*dd);
   duAppendCylinder(&draw, minx, miny, minz, maxx, maxy, maxz, col);
   return ZRC_OK;

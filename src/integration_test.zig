@@ -3985,6 +3985,10 @@ test "a position past 1e18 is refused by every call that takes one" {
     defer bytes.deinit();
     const layer = try zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(bytes.bytes), &failure);
     defer layer.deinit();
+    const scratch = try scratchField();
+    defer scratch.deinit();
+    const compact = try zrecast.CompactHeightfield.init(null, 4, 2, scratch, &failure);
+    defer compact.deinit();
 
     // The largest a position may be is answered, whatever the answer is.
     for ([_]f32{ 1e18, -1e18 }) |edge| for (0..3) |axis| {
@@ -4038,6 +4042,43 @@ test "a position past 1e18 is refused by every call that takes one" {
         try expect(bad, layer.markCylinder(pos, 1, 1, @splat(0), 1, 1, 0, f));
         try expect(bad, layer.markBox(@splat(0), 1, 1, low, high, 0, f));
         try expect(bad, layer.markOrientedBox(@splat(0), 1, 1, pos, .{ 1, 1, 1 }, 0, 0, f));
+
+        var recorder = DrawRecorder{};
+        const draw = zrecast.DebugDraw.of(&recorder);
+        const faces: [6]u32 = @splat(0);
+        try expect(bad, draw.boxWire(low, high, 0, 1, f));
+        try expect(bad, draw.cylinderWire(low, high, 0, 1, f));
+        try expect(bad, draw.arc(pos, near, 1, 0, 0, 0, 1, f));
+        try expect(bad, draw.arc(near, pos, 1, 0, 0, 0, 1, f));
+        try expect(bad, draw.arrow(pos, near, 0, 0, 0, 1, f));
+        try expect(bad, draw.arrow(near, pos, 0, 0, 0, 1, f));
+        try expect(bad, draw.circle(pos, 1, 0, 1, f));
+        try expect(bad, draw.cross(pos, 1, 0, 1, f));
+        try expect(bad, draw.box(low, high, &faces, f));
+        try expect(bad, draw.cylinder(low, high, 0, f));
+        try expect(bad, draw.gridXz(pos, 1, 1, 1, 0, 1, f));
+        try expect(bad, draw.appendBoxWire(low, high, 0, f));
+        try expect(bad, draw.appendBoxPoints(low, high, 0, f));
+        try expect(bad, draw.appendCylinderWire(low, high, 0, f));
+        try expect(bad, draw.appendArc(pos, near, 1, 0, 0, 0, f));
+        try expect(bad, draw.appendArc(near, pos, 1, 0, 0, 0, f));
+        try expect(bad, draw.appendArrow(pos, near, 0, 0, 0, f));
+        try expect(bad, draw.appendArrow(near, pos, 0, 0, 0, f));
+        try expect(bad, draw.appendCircle(pos, 1, 0, f));
+        try expect(bad, draw.appendCross(pos, 1, 0, f));
+        try expect(bad, draw.appendBox(low, high, &faces, f));
+        try expect(bad, draw.appendCylinder(low, high, 0, f));
+        try std.testing.expectEqual(@as(u32, 0), recorder.runs() + recorder.total());
+
+        const verts = near ++ pos ++ [3]f32{ near[0], near[1], near[2] + 1 };
+        const convex = try zrecast.convexVolume(1, 0, 1, &verts, f);
+        try expect(bad, compact.markAreas(null, .{ .volumes = &.{convex} }, f));
+        if (axis != 1) {
+            const ground: [2]f32 = .{ pos[0], pos[2] };
+            try expect(bad, compact.markAreas(null, .{ .volumes = &.{zrecast.boxVolume(1, 0, 1, .{ low[0], low[2] }, .{ high[0], high[2] })} }, f));
+            try expect(bad, compact.markAreas(null, .{ .volumes = &.{zrecast.cylinderVolume(1, 0, 1, ground, 1)} }, f));
+        }
+        try expect(bad, zrecast.calcBounds(.{ .verts = &verts, .tris = &.{ 0, 1, 2 } }, f));
     };
 }
 
@@ -10356,6 +10397,11 @@ fn dumpField(side: i32) !zrecast.Heightfield {
         if (side > 6 and x > 8) try field.addSpan(null, @intCast(x), @intCast(z), 12, 14, zrecast.area_walkable, 1, &failure);
     };
     return field;
+}
+
+test "a colour's channel is held to 0..1" {
+    try std.testing.expectEqual(zrecast.rgba(127, 0, 255, 255), zrecast.rgbaFloat(0.5, -3, 1e30, std.math.inf(f32)));
+    try std.testing.expectEqual(zrecast.rgba(0, 255, 0, 0), zrecast.rgbaFloat(std.math.nan(f32), 1, -std.math.inf(f32), 0));
 }
 
 test "a dump refuses a stream with a hook missing" {

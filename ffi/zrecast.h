@@ -479,9 +479,9 @@ typedef struct ZrcAreaVolume {
   /// ZRC_VOLUME_CONVEX: the footprint, `3 * vert_count` floats laid out
   /// (x, y, z). The y of each vertex is **ignored** — y_min and y_max carry the
   /// extent — so the same array a renderer holds can be passed straight in.
-  /// Every float must still be finite, y included: a NaN reaching Recast's
-  /// point-in-polygon test makes the comparison's outcome a property of the
-  /// platform. NULL for the other shapes.
+  /// Every vertex must still be a position, y included: a NaN reaching
+  /// Recast's point-in-polygon test makes the comparison's outcome a property
+  /// of the platform. NULL for the other shapes.
   const float* verts;
   /// [Limit: 3 <= vert_count <= 1048576 for a convex volume]
   int32_t vert_count;
@@ -4915,7 +4915,8 @@ typedef struct ZrcDebugDraw {
 /// behaviour for an out-of-range component.
 ZRC_API uint32_t zrcDebugRgba(int32_t r, int32_t g, int32_t b, int32_t a);
 
-/// The same from four 0..1 floats, each multiplied by 255 and truncated.
+/// The same from four 0..1 floats, each multiplied by 255 and truncated. One
+/// outside 0..1 is taken for the nearer end, and NaN for 0.
 ZRC_API uint32_t zrcDebugRgbaFloat(float r, float g, float b, float a);
 
 /// A repeatable colour for an integer: six bits of `i` become three channels,
@@ -5064,7 +5065,10 @@ ZRC_API ZrcResult zrcDebugAppendCylinder(const ZrcDebugDraw* dd, float minx,
 /// installs: upstream's own code, and not reachable from here. See docs/design.md.
 typedef struct ZrcDisplayList ZrcDisplayList;
 
-/// Creates a list with room for `capacity` vertices, growing as needed.
+/// Creates a list with room for `capacity` vertices, growing as needed. Out of
+/// memory for its vertices, here or in a call that adds one, the process ends:
+/// upstream takes them with `new[]`, and this library is built without
+/// exceptions. The handle alone can be ZRC_ERR_OUT_OF_MEMORY.
 /// [Limit: 0 <= capacity <= 0x10000000; upstream raises anything under 8 to 8]
 ZRC_API ZrcResult zrcDisplayListCreate(int32_t capacity, ZrcDisplayList** out);
 

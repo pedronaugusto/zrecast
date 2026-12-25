@@ -146,6 +146,12 @@ inline bool IsPosition(const float* p) {
   return true;
 }
 
+/// The same for one given as `{x, z}`.
+inline bool IsGroundPosition(const float* xz) {
+  const float p[3] = {xz[0], 0.f, xz[1]};
+  return IsPosition(p);
+}
+
 /// True for the half extents of a box: finite and not negative. A size is not
 /// held to kMaxCoordinate, since "any height" is a legitimate one.
 inline bool IsFiniteSize(const float* v) {
@@ -363,8 +369,8 @@ inline ZrcResult ValidateTriMesh(const ZrcTriMesh& mesh) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
 
-  for (int i = 0; i < mesh.vert_count * 3; ++i) {
-    if (!IsFinite(mesh.verts[i])) return ZRC_ERR_INVALID_ARGUMENT;
+  for (int i = 0; i < mesh.vert_count; ++i) {
+    if (!IsPosition(&mesh.verts[i * 3])) return ZRC_ERR_INVALID_ARGUMENT;
   }
   for (int i = 0; i < mesh.tri_count * 3; ++i) {
     const int index = mesh.tris[i];
@@ -403,13 +409,12 @@ inline ZrcResult ValidateAreaAuthoring(const ZrcAreaAuthoring& authoring) {
             v.vert_count > (1 << 20)) {
           return ZRC_ERR_INVALID_ARGUMENT;
         }
-        for (int k = 0; k < v.vert_count * 3; ++k) {
-          if (!IsFinite(v.verts[k])) return ZRC_ERR_INVALID_ARGUMENT;
+        for (int k = 0; k < v.vert_count; ++k) {
+          if (!IsPosition(&v.verts[k * 3])) return ZRC_ERR_INVALID_ARGUMENT;
         }
         break;
       case ZRC_VOLUME_BOX:
-        if (!IsFinite(v.xz_min[0]) || !IsFinite(v.xz_min[1]) ||
-            !IsFinite(v.xz_max[0]) || !IsFinite(v.xz_max[1])) {
+        if (!IsGroundPosition(v.xz_min) || !IsGroundPosition(v.xz_max)) {
           return ZRC_ERR_INVALID_ARGUMENT;
         }
         if (v.xz_min[0] > v.xz_max[0] || v.xz_min[1] > v.xz_max[1]) {
@@ -417,9 +422,7 @@ inline ZrcResult ValidateAreaAuthoring(const ZrcAreaAuthoring& authoring) {
         }
         break;
       case ZRC_VOLUME_CYLINDER:
-        if (!IsFinite(v.xz_min[0]) || !IsFinite(v.xz_min[1])) {
-          return ZRC_ERR_INVALID_ARGUMENT;
-        }
+        if (!IsGroundPosition(v.xz_min)) return ZRC_ERR_INVALID_ARGUMENT;
         if (!IsFinite(v.radius) || !(v.radius > 0.f)) {
           return ZRC_ERR_INVALID_ARGUMENT;
         }

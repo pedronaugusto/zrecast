@@ -869,7 +869,7 @@ pub const DebugDraw = struct {
 ///
 /// `begin` discards whatever the list already held, so a list carries the
 /// last run submitted to it and nothing earlier. Its vertex arrays bypass
-/// `setAllocator`.
+/// `setAllocator`, and out of memory for one ends the process.
 /// See docs/design.md, Known upstream behaviour: `duDisplayList`.
 pub const DisplayList = struct {
     handle: *c.DisplayList,
