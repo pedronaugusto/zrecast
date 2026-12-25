@@ -10384,6 +10384,175 @@ test "a volume that reaches far past the field covers it" {
     }
 }
 
+/// A stream that answers `allowed` transfers and refuses the next, counting
+/// what it is asked after that.
+const CutStream = struct {
+    memory: *MemoryStream,
+    allowed: usize,
+    refused: usize = 0,
+
+    pub fn isWriting(self: *CutStream) bool {
+        return self.memory.isWriting();
+    }
+
+    pub fn isReading(self: *CutStream) bool {
+        return self.memory.isReading();
+    }
+
+    fn admits(self: *CutStream) bool {
+        if (self.allowed == 0) {
+            self.refused += 1;
+            return false;
+        }
+        self.allowed -= 1;
+        return true;
+    }
+
+    pub fn write(self: *CutStream, data: []const u8) bool {
+        return self.admits() and self.memory.write(data);
+    }
+
+    pub fn read(self: *CutStream, out: []u8) bool {
+        return self.admits() and self.memory.read(out);
+    }
+};
+
+test "a stream that refuses any write of a dump fails the dump" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    const stages = try DrawStages.init(gpa);
+    defer stages.deinit();
+
+    inline for (.{ zrecast.dumpPolyMeshToObj, zrecast.dumpPolyMeshDetailToObj, zrecast.dumpContourSet, zrecast.dumpCompactHeightfield }, .{ stages.mesh, stages.mesh, stages.contours, stages.compact }) |dump, built| {
+        var allowed: usize = 0;
+        const writes = while (true) : (allowed += 1) {
+            var memory = MemoryStream.init(gpa, true);
+            defer memory.deinit();
+            var stream: CutStream = .{ .memory = &memory, .allowed = allowed };
+            dump(built, zrecast.FileIo.of(&stream), &failure) catch |e| {
+                try std.testing.expectEqual(error.QueryFailed, e);
+                // The write refused is the last one asked for.
+                try std.testing.expectEqual(@as(usize, 1), stream.refused);
+                failure.reset();
+                continue;
+            };
+            try std.testing.expectEqual(@as(usize, 0), stream.refused);
+            break allowed;
+        };
+        try std.testing.expect(writes > 1);
+    }
+}
+
+test "a dump cut anywhere is refused, and nothing of it handed back" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    const seeds = try DumpSeeds.init();
+    defer seeds.deinit();
+
+    inline for (.{ zrecast.readContourSet, zrecast.readCompactHeightfield }, .{ seeds.contours, seeds.field }) |read, dump| {
+        // After every byte the stream could end at.
+        for (0..dump.len) |end| {
+            var memory = MemoryStream.init(gpa, true);
+            defer memory.deinit();
+            try std.testing.expect(memory.write(dump[0..end]));
+            memory.rewind();
+            try expectRefusal(error.BadFormat, &failure, read(zrecast.FileIo.of(&memory), &failure));
+        }
+        // And at every read, by a stream that holds the bytes and stops.
+        var allowed: usize = 0;
+        while (true) : (allowed += 1) {
+            var memory = MemoryStream.init(gpa, true);
+            defer memory.deinit();
+            try std.testing.expect(memory.write(dump));
+            memory.rewind();
+            var stream: CutStream = .{ .memory = &memory, .allowed = allowed };
+            const whole = read(zrecast.FileIo.of(&stream), &failure) catch |e| {
+                try std.testing.expectEqual(error.BadFormat, e);
+                try std.testing.expectEqual(@as(usize, 1), stream.refused);
+                failure.reset();
+                continue;
+            };
+            whole.deinit();
+            break;
+        }
+        try std.testing.expect(allowed > 4);
+    }
+}
+
+test "a dump read out of memory gives everything back" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    const seeds = try DumpSeeds.init();
+    defer seeds.deinit();
+    defer zrecast.resetAllocator();
+
+    inline for (.{ zrecast.readContourSet, zrecast.readCompactHeightfield }, .{ seeds.contours, seeds.field }) |read, dump| {
+        var fail_index: usize = 0;
+        while (true) : (fail_index += 1) {
+            var memory = MemoryStream.init(gpa, true);
+            defer memory.deinit();
+            try std.testing.expect(memory.write(dump));
+            memory.rewind();
+            var failing = std.testing.FailingAllocator.init(gpa, .{ .fail_index = fail_index });
+            zrecast.setAllocator(failing.allocator());
+            const whole = read(zrecast.FileIo.of(&memory), &failure) catch |e| {
+                try std.testing.expectEqual(error.OutOfMemory, e);
+                failure.reset();
+                continue;
+            };
+            whole.deinit();
+            break;
+        }
+        try std.testing.expect(fail_index > 4);
+    }
+}
+
+test "a field split into nothing but a border survives a dump and a read" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    const field = try dumpField(6);
+    defer field.deinit();
+    const compact = try zrecast.CompactHeightfield.init(null, 2, 1, field, &failure);
+    defer compact.deinit();
+    try compact.buildDistanceField(null, &failure);
+    try compact.buildRegions(null, .monotone, 3, 0, 0, &failure);
+    const info = try compact.info(&failure);
+    const spans = try gpa.alloc(zrecast.CompactSpan, @intCast(info.span_count));
+    defer gpa.free(spans);
+    try compact.spans(0, spans, &failure);
+    try std.testing.expect(spans[0].reg != 0);
+    try compact.setSpans(0, spans, &failure);
+    // A region's number there would put its contour before the grid's corner.
+    var astray = spans[0];
+    astray.reg = 1;
+    try expectRefusal(error.InvalidArgument, &failure, compact.setSpans(0, &.{astray}, &failure));
+
+    var stream = MemoryStream.init(gpa, true);
+    defer stream.deinit();
+    try zrecast.dumpCompactHeightfield(compact, zrecast.FileIo.of(&stream), &failure);
+    stream.rewind();
+    const back = try zrecast.readCompactHeightfield(zrecast.FileIo.of(&stream), &failure);
+    defer back.deinit();
+    try std.testing.expectEqual(info, try back.info(&failure));
+
+    // It has no contour, and a set of none is dumped and read as one.
+    const none = try zrecast.ContourSet.init(null, back, 1.3, 12, .{}, &failure);
+    defer none.deinit();
+    var empty = MemoryStream.init(gpa, true);
+    defer empty.deinit();
+    try zrecast.dumpContourSet(none, zrecast.FileIo.of(&empty), &failure);
+    empty.rewind();
+    const still_none = try zrecast.readContourSet(zrecast.FileIo.of(&empty), &failure);
+    defer still_none.deinit();
+    try std.testing.expectEqual(@as(i32, 0), @as(i32, @intCast((try still_none.info(&failure)).contour_count)));
+}
+
 /// A square of ground `side` cells wide at uneven heights, some of it missing.
 fn dumpField(side: i32) !zrecast.Heightfield {
     var failure: zrecast.Failure = .{};
@@ -10397,6 +10566,132 @@ fn dumpField(side: i32) !zrecast.Heightfield {
         if (side > 6 and x > 8) try field.addSpan(null, @intCast(x), @intCast(z), 12, 14, zrecast.area_walkable, 1, &failure);
     };
     return field;
+}
+
+/// A field's dump and that of the contours traced from it, for the dump
+/// property.
+const DumpSeeds = struct {
+    field: []const u8,
+    contours: []const u8,
+
+    fn init() !DumpSeeds {
+        var failure: zrecast.Failure = .{};
+        const gpa = std.testing.allocator;
+        zrecast.setAllocator(gpa);
+        defer zrecast.resetAllocator();
+        const field = try dumpField(12);
+        defer field.deinit();
+        const compact = try zrecast.CompactHeightfield.init(null, 2, 1, field, &failure);
+        defer compact.deinit();
+        try compact.buildDistanceField(null, &failure);
+        try compact.buildRegions(null, .watershed, 0, 0, 0, &failure);
+        const contours = try zrecast.ContourSet.init(null, compact, 1.3, 12, .{}, &failure);
+        defer contours.deinit();
+        if ((try contours.info(&failure)).contour_count == 0) return error.NoContours;
+
+        var stream = MemoryStream.init(gpa, true);
+        defer stream.deinit();
+        try zrecast.dumpCompactHeightfield(compact, zrecast.FileIo.of(&stream), &failure);
+        const kept = try keep(stream.bytes.items);
+        errdefer release(kept);
+        stream.bytes.clearRetainingCapacity();
+        try zrecast.dumpContourSet(contours, zrecast.FileIo.of(&stream), &failure);
+        return .{ .field = kept, .contours = try keep(stream.bytes.items) };
+    }
+
+    fn deinit(seeds: DumpSeeds) void {
+        release(seeds.field);
+        release(seeds.contours);
+    }
+};
+
+/// A case's bytes as a stream to read.
+fn dumpStream(case: *shakedown.Case, seed: []const u8) !MemoryStream {
+    var stream = MemoryStream.init(case.gpa, true);
+    errdefer stream.deinit();
+    try stream.bytes.appendSlice(case.gpa, try caseBytes(case, &.{seed}));
+    stream.rewind();
+    return stream;
+}
+
+const ReadCount = struct { seeds: DumpSeeds, loaded: u32 = 0 };
+
+/// Any bytes as a compact heightfield's dump: refused, or a field every later
+/// stage takes.
+fn anyFieldDump(count: *ReadCount, case: *shakedown.Case) !void {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    var stream = try dumpStream(case, count.seeds.field);
+    defer stream.deinit();
+    const field = zrecast.readCompactHeightfield(zrecast.FileIo.of(&stream), &failure) catch |e| {
+        try std.testing.expectEqual(error.BadFormat, e);
+        return;
+    };
+    defer field.deinit();
+    count.loaded += 1;
+
+    // A refusal is an accepted answer to every stage; the sanitizer and the
+    // leak check are what would object.
+    var recorder = DrawRecorder{};
+    const draw = zrecast.DebugDraw.of(&recorder);
+    try draw.compactHeightfieldSolid(field, &failure);
+    try draw.compactHeightfieldRegions(field, &failure);
+    contourAndMesh(field);
+    field.erode(null, 1, &failure) catch return;
+    field.medianFilter(null, &failure) catch return;
+    field.buildDistanceField(null, &failure) catch return;
+    field.buildRegions(null, shakedown.gen.enumValue(case.source, zrecast.Partition), shakedown.gen.intRange(case.source, i32, 0, 3), 0, 4, &failure) catch return;
+    contourAndMesh(field);
+}
+
+fn contourAndMesh(field: zrecast.CompactHeightfield) void {
+    var failure: zrecast.Failure = .{};
+    if (zrecast.HeightfieldLayerSet.init(null, field, 0, 2, &failure)) |layers| layers.deinit() else |_| {}
+    const contours = zrecast.ContourSet.init(null, field, 1.3, 12, .{}, &failure) catch return;
+    defer contours.deinit();
+    const mesh = zrecast.PolyMesh.initEmpty(&failure) catch return;
+    defer mesh.deinit();
+    zrecast.polyMeshBuild(null, contours, 6, mesh, &failure) catch return;
+    zrecast.polyMeshBuildDetail(null, mesh, field, 1, 1, &failure) catch return;
+}
+
+/// Any bytes as a contour set's dump: refused, or a set that draws and is made
+/// into polygons.
+fn anyContourDump(count: *ReadCount, case: *shakedown.Case) !void {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    var stream = try dumpStream(case, count.seeds.contours);
+    defer stream.deinit();
+    const contours = zrecast.readContourSet(zrecast.FileIo.of(&stream), &failure) catch |e| {
+        try std.testing.expectEqual(error.BadFormat, e);
+        return;
+    };
+    defer contours.deinit();
+    count.loaded += 1;
+    var recorder = DrawRecorder{};
+    const draw = zrecast.DebugDraw.of(&recorder);
+    try draw.contours(contours, 1, &failure);
+    try draw.rawContours(contours, 1, &failure);
+    try draw.regionConnections(contours, 1, &failure);
+    const mesh = try zrecast.PolyMesh.initEmpty(&failure);
+    defer mesh.deinit();
+    zrecast.polyMeshBuild(null, contours, 6, mesh, &failure) catch return;
+}
+
+test "any bytes read as a compact heightfield are refused, or build on" {
+    var count: ReadCount = .{ .seeds = try DumpSeeds.init() };
+    defer count.seeds.deinit();
+    try shakedown.check(std.testing.allocator, &count, anyFieldDump, .{ .cases = 2000 });
+    try std.testing.expect(builtin.fuzz or count.loaded > 100);
+}
+
+test "any bytes read as a contour set are refused, or build on" {
+    var count: ReadCount = .{ .seeds = try DumpSeeds.init() };
+    defer count.seeds.deinit();
+    try shakedown.check(std.testing.allocator, &count, anyContourDump, .{ .cases = 2000 });
+    try std.testing.expect(builtin.fuzz or count.loaded > 100);
 }
 
 test "a colour's channel is held to 0..1" {

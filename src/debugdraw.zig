@@ -960,7 +960,8 @@ pub const DisplayList = struct {
 //=============================================================================
 
 /// The byte sink or source a dump reads and writes through. Every hook is
-/// required, and one returning `false` aborts the dump that called it.
+/// required, and one returning `false` ends the call that made it: a dump is
+/// `QueryFailed` with part of it written, a read `BadFormat`.
 ///
 /// `of` derives the table from a Zig type's `isWriting`, `isReading`, `write`
 /// and `read` methods, the same way `DebugDraw.of` does.
@@ -1056,10 +1057,9 @@ pub fn dumpContourSet(contours: ContourSet, io: FileIo, failure: *err.Failure) e
 
 /// Reads one back. The result is the caller's, released with `deinit`.
 ///
-/// The format is upstream's own struct layout copied to the stream: neither
-/// endian- nor padding-portable, and carrying no length a reader could check
-/// a count against. Feed it only bytes `dumpContourSet` wrote, in this build,
-/// on this target.
+/// The format is upstream's own struct layout copied to the stream, neither
+/// endian- nor padding-portable, so a dump is read by the build that wrote it.
+/// A stream that ends early or holds no contour set is `BadFormat`.
 pub fn readContourSet(io: FileIo, failure: *err.Failure) err.Error!ContourSet {
     const raw = io.toC();
     var handle: *c.ContourSet = undefined;
@@ -1075,7 +1075,8 @@ pub fn dumpCompactHeightfield(field: CompactHeightfield, io: FileIo, failure: *e
     try err.check(failure, .dump_compact_heightfield, c.zrcDumpCompactHeightfield(field.handle, &raw));
 }
 
-/// Reads one back, under the same caution as `readContourSet`.
+/// Reads one back, as `readContourSet` does. A field no build could have made,
+/// which a later stage would index outside of, is `BadFormat` too.
 pub fn readCompactHeightfield(io: FileIo, failure: *err.Failure) err.Error!CompactHeightfield {
     const raw = io.toC();
     var handle: *c.CompactHeightfield = undefined;

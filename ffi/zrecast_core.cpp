@@ -29,7 +29,9 @@ void* RecastAllocThunk(size_t size, rcAllocHint hint) {
   // rcAllocHint and dtAllocHint are separate enums with identical meaning and
   // identical enumerator values; ZrcAllocHint is the one both map onto. The
   // static_asserts in zrecast_abi.cpp fail the build if that stops holding.
-  return host.allocate(host.user, size,
+  // Upstream asks for an array of none and takes null for out of memory, and a
+  // host's malloc(0) may answer null.
+  return host.allocate(host.user, size > 0 ? size : 1,
                        hint == RC_ALLOC_TEMP ? ZRC_ALLOC_TEMP : ZRC_ALLOC_PERM);
 }
 

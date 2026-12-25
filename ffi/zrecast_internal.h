@@ -708,6 +708,10 @@ class HostDebugDraw : public duDebugDraw {
 /// reason the compressor's three are: a stream that could answer `isWriting`
 /// and not `write` would fail halfway through a dump with half a file on
 /// disk.
+///
+/// Upstream ignores what a transfer answers, so the first false is kept here:
+/// no hook is called after it, and `failed` is what the entry point returns
+/// by. A transfer of nothing calls no hook, as its pointer may be null.
 class HostFileIO : public duFileIO {
  public:
   explicit HostFileIO(const ZrcFileIO& hooks);
@@ -717,8 +721,13 @@ class HostFileIO : public duFileIO {
   bool write(const void* ptr, const size_t size) override;
   bool read(void* ptr, const size_t size) override;
 
+  bool failed() const { return failed_; }
+
  private:
   ZrcFileIO hooks_;
+  bool writing_;
+  bool reading_;
+  bool failed_ = false;
 };
 
 /// duDisplayList made concrete, and counting what it holds. Upstream leaves

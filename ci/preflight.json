@@ -36,12 +36,10 @@
       "validate",
       "tileLayout",
       "swapImageEndian",
-      "swapTileCacheHeaderEndian"
-    ],
-    "trusted": {
-      "readContourSet": "a dump this package wrote: upstream reads it field by field with no length to check a count against",
-      "readCompactHeightfield": "a dump this package wrote: upstream reads it field by field with no length to check a count against"
-    }
+      "swapTileCacheHeaderEndian",
+      "readContourSet",
+      "readCompactHeightfield"
+    ]
   },
   "glint": {
     "rules": [

@@ -826,8 +826,9 @@ under [Patches](#patches).
 | `duDebugDrawHeightfieldLayersRegions` is declared (`RecastDebugDraw.h:34`) and defined nowhere, so a call fails to link, and `rcHeightfieldLayer` holds no region ids to draw. | Not reachable through the binding: no entry point; the coverage record carries it as `UNDEFINED`, which `bay check-coverage` recomputes, so a re-vendor that defines it fails the gate until it is bound. |
 | `duDisplayList` overrides five of `duDebugDraw`'s nine pure virtuals and leaves `texture` and the two textured `vertex` forms (`DebugDraw.h:195-222`), so the class is abstract and cannot be instantiated. | Worked around: `zrc::ConcreteDisplayList` supplies the three, recording nothing for a texture change and a textured vertex without its coordinates, as `duDisplayList::draw` replays it anyway. |
 | `duDisplayList` allocates its arrays with `new float[]` and `new unsigned int[]` (`DebugDraw.cpp:547-562`), outside `rcAlloc`, so `zrcSetAllocator` never sees them and a failure terminates under `-fno-exceptions`. | Documented, not defended: the arrays are private to the class; the handle itself goes through the seam. |
-| `RecastDump.h`'s six entry points `printf` a line and return false on a null or wrong-mode `duFileIO` (`RecastDump.cpp:45-53` and the same shape in the other five), and `duReadContourSet` and `duReadCompactHeightfield` print again on a bad magic or version. | Refused at the boundary for every argument case, so only the two magic/version lines stay reachable, from a read fed bytes that are not a dump. |
-| `duReadContourSet` and `duReadCompactHeightfield` allocate from counts read out of the stream with no bound (`RecastDump.cpp:197-201`, `:340-393`), over a format that is upstream's struct layout with no length, and `ioprintf` writes through a fixed 256-byte line buffer ignoring what `write` returns (`RecastDump.cpp:32-40`). | Not defended, since the reads happen inside upstream: `zrcReadContourSet` and `zrcReadCompactHeightfield` create the container so a failed read destroys a half-built one, and the header says to feed them only bytes this package wrote. |
+| `RecastDump.h`'s six entry points `printf` a line and return false on a null or wrong-mode `duFileIO` (`RecastDump.cpp:45-53` and the same shape in the other five), and `duReadContourSet` and `duReadCompactHeightfield` print again on a bad magic or version. | Refused at the boundary for every argument case and for a wrong magic or version, so only the lines about an allocation that was refused stay reachable. |
+| `duReadContourSet` and `duReadCompactHeightfield` allocate from counts read out of the stream with no bound (`RecastDump.cpp:197-201`, `:340-393`), over a format that is upstream's struct layout with no length, and no dump or read looks at what `duFileIO::write` or `read` returns, so a full disk was a dump that succeeded and a stream that ended early was a container of memory nobody wrote. | Defended in front of it: `zrc::HostFileIO` keeps the first refusal and every entry point answers by it. For a read `ffi/zrecast_dump.cpp` gathers the bytes first, 64 KB at a time and as far as each checked count asks, gives upstream those, and refuses a container whose cells, spans, regions, areas or vertices a later stage would index outside of. |
+| `~rcContourSet` walks `nconts` (`Recast.cpp:212-216`), which `duReadContourSet` sets before it allocates the array, so a read refused that allocation was a null dereference when it was destroyed. | Worked around: `zrcReadContourSet` clears the count of a set with no array before it frees it. |
 | `duLogBuildTimes` computes `100.0f / totalTimeUsec` on an `int` total (`RecastDump.cpp:437`), so zero logs an infinity as a percentage and a negative total logs percentages of the wrong sign. | Refused at the boundary: the total is bounded. |
 
 What a host acts on:
@@ -887,8 +888,9 @@ Every function that parses bytes a host hands it has a property in
 `src/integration_test.zig`, run on [shakedown](https://github.com/pedronaugusto/shakedown):
 the navmesh image (the validator, the loader, the layout, the byte-order swap
 and the queries over whatever loads), a tile added to a tiled navmesh, a
-tile's stored state, and a compressed layer (decompressed, traced, swapped,
-added to a tile cache and built into a tile). Each case is a seed the fixture
+tile's stored state, a compressed layer (decompressed, traced, swapped,
+added to a tile cache and built into a tile), and the dump of a compact
+heightfield and of a contour set (read, drawn and built on into polygons). Each case is a seed the fixture
 cooks, mutated, or bytes of its own; half the layers are made instead, from 1
 to 255 cells a side with any heights, areas and connections, one cell by one
 among them. The bytes are placed at an odd address because a host's
@@ -897,11 +899,6 @@ bytes have any alignment; that is how the misaligned reads under
 either is refused or holds the property, and the sanitizer and the leak check
 see every one. Under `bay fuzz`, and the hardened tier's campaign, Zig's
 fuzzer drives the same properties.
-
-`readContourSet` and `readCompactHeightfield` are not among them: upstream
-reads a dump field by field, with no length to check a count against, so they
-take only bytes this package wrote, as recorded under
-[Known upstream behaviour](#known-upstream-behaviour).
 
 The allocation sweep in the same file is shakedown's `everyFault`: the
 serialise, validate and load arc runs once clean, then once per allocation

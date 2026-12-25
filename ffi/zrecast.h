@@ -5265,15 +5265,18 @@ ZRC_API ZrcResult zrcDebugDrawTileCachePolyMesh(const ZrcDebugDraw* dd,
 // named here. A host points them at whatever it calls a file.
 //
 // The two read entry points are the only calls in this section that build
-// something. They consume exactly what their dump counterpart wrote, in this
-// build, on this target: the format is upstream's own struct layout copied to
-// the stream, so it is neither endian- nor padding-portable, and it carries no
-// length a reader could check a count against. Feed them only bytes this
-// package produced. See docs/design.md.
+// something. The format is upstream's own struct layout copied to the stream,
+// so it is neither endian- nor padding-portable: a dump is read back by this
+// build, on this target. Bytes that are no such dump are refused, whatever
+// they are: a count is believed only as far as the stream goes, and nothing is
+// handed back that a later stage would index outside of. See docs/design.md.
 //===----------------------------------------------------------------------===//
 
 /// The byte sink or source a dump reads and writes through. Every field is
-/// required. A hook returning ZRC_FALSE aborts the dump that called it.
+/// required. A hook returning ZRC_FALSE ends the call that made it: no hook is
+/// called again, a dump returns ZRC_ERR_QUERY_FAILED with part of it written,
+/// and a read returns ZRC_ERR_BAD_FORMAT and hands back nothing. A read takes
+/// its bytes in the order they were written, not in the same sizes.
 ///
 /// `is_writing` and `is_reading` are asked once, before anything is
 /// transferred, and a stream that answers neither is refused here rather than
@@ -5301,7 +5304,8 @@ ZRC_API ZrcResult zrcDumpContourSet(const ZrcContourSet* cset,
                                     const ZrcFileIO* io);
 
 /// Reads one back into a contour set the caller owns and destroys with
-/// zrcContourSetDestroy.
+/// zrcContourSetDestroy. ZRC_ERR_BAD_FORMAT for a stream that ends early or
+/// holds no contour set.
 ZRC_API ZrcResult zrcReadContourSet(const ZrcFileIO* io, ZrcContourSet** out);
 
 /// Writes a compact heightfield in upstream's own binary form. Whichever of
@@ -5311,7 +5315,8 @@ ZRC_API ZrcResult zrcDumpCompactHeightfield(const ZrcCompactHeightfield* chf,
                                             const ZrcFileIO* io);
 
 /// Reads one back into a field the caller owns and destroys with
-/// zrcCompactHeightfieldDestroy.
+/// zrcCompactHeightfieldDestroy. ZRC_ERR_BAD_FORMAT for a stream that ends
+/// early, or holds no field a build could have made.
 ZRC_API ZrcResult zrcReadCompactHeightfield(const ZrcFileIO* io,
                                             ZrcCompactHeightfield** out);
 
