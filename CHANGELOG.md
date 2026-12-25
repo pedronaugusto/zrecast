@@ -308,6 +308,22 @@ From positions and sizes:
   `c.zrcPathCorridorOptimizeVisibility`, `c.zrcPathCorridorTrimInvalid`,
   `c.zrcPathQueueRequest`, `c.zrcPolyWallSegments`, `c.zrcQueryPolygons`,
   `c.zrcQueryPolygonsBatched`, `c.zrcRaycast`, `c.zrcSlicedFindPathInit`.
+- These are as they were, apart from what the entries above say, and are named
+  only because the comparison of the two releases cannot read them in 0.1.1,
+  whose files Zig 0.17 does not parse: `Allocator`, `BvNode`,
+  `CompressedTileInfo`, `Compressor`, `HeightfieldLayer`,
+  `HeightfieldLayerSet`, `MeshProcess`, `NavMeshParams`, `ObstacleInfo`,
+  `ObstacleShape`, `ObstacleState`, `OffMeshConnection`, `PolyInfo`,
+  `PolyType`, `Range`, `Serialized`, `TileAuthoring`, `TileCache`,
+  `TileCacheBuildParams`, `TileCacheContourInfo`, `TileCacheContourSet`,
+  `TileCacheContourVertex`, `TileCacheLayer`, `TileCacheLayerHeader`,
+  `TileCacheParams`, `TileCachePolyMesh`, `TileCachePolyMeshInfo`, `TileInfo`,
+  `TileLayout`, `TileLoc`, `c.ObstacleInfo.shape`, `c.ObstacleInfo.state`,
+  `c.TileAuthoring.connections`, `c.TileCacheBuildParams.connections`,
+  `c.TileCacheMeshProcess`, `c.zrcHeightfieldLayerAt`, `c.zrcNavMeshParams`,
+  `c.zrcTileCacheContourAt`, `c.zrcTileCacheCreate`,
+  `c.zrcTileCacheLayerBuild`, `c.zrcTileCacheLayerHeaderOf`,
+  `c.zrcTileCacheParams`, `c.zrcTileCachePolyMeshInfo`.
 
 ### Added
 
