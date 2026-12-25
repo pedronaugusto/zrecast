@@ -10289,6 +10289,30 @@ test "floors of striped ground bake by layer regions" {
     try bakeStripes(.layers);
 }
 
+test "more floors than layers are refused" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    for ([_]usize{ 63, 64, 70 }) |floors| {
+        const field = try zrecast.Heightfield.init(null, 1, 1, .{ 0, 0, 0 }, .{ 0.3, 200, 0.3 }, 0.3, 0.2, &failure);
+        defer field.deinit();
+        for (0..floors) |floor| {
+            const base: u16 = @intCast(floor * 10);
+            try field.addSpan(null, 0, 0, base, base + 2, zrecast.area_walkable, 1, &failure);
+        }
+        const compact = try zrecast.CompactHeightfield.init(null, 2, 1, field, &failure);
+        defer compact.deinit();
+        const built = zrecast.HeightfieldLayerSet.init(null, compact, 0, 2, &failure);
+        if (floors > 63) {
+            try expectRefusal(error.BakeFailed, &failure, built);
+            continue;
+        }
+        const layers = try built;
+        defer layers.deinit();
+        try std.testing.expectEqual(@as(u32, 63), try layers.count(&failure));
+    }
+}
+
 /// An allocator whose blocks hold `fill` when they are given out, so that what
 /// is read of one before it is written is known.
 const Filling = struct {

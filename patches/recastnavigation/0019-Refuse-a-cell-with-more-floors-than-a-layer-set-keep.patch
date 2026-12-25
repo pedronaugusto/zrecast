@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:00:00 +0000
+Subject: [PATCH 19/21] Refuse a cell with more floors than a layer set keeps
+ apart
+
+rcBuildHeightfieldLayers collects the regions over one another in a cell, to
+keep them in different layers, and collects 63. A floor above those was left
+out without a word, so it could share a layer with ground under it, one of the
+two then missing from the layer.
+
+It now refuses such a field with the message it has for a region that overlaps
+as many others.
+
+Evidence: zrecast's src/integration_test.zig, "more floors than layers are
+refused"; without this patch the set is built (measured, 2026-12-25).
+---
+ Recast/Source/RecastLayers.cpp | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/Recast/Source/RecastLayers.cpp b/Recast/Source/RecastLayers.cpp
+index 3c40bb7..5909b7f 100644
+--- a/Recast/Source/RecastLayers.cpp
++++ b/Recast/Source/RecastLayers.cpp
+@@ -273,8 +273,12 @@ bool rcBuildHeightfieldLayers(rcContext* ctx, const rcCompactHeightfield& chf,
+ 				regs[ri].ymax = rcMax(regs[ri].ymax, s.y);
+ 				
+ 				// Collect all region layers.
+-				if (nlregs < RC_MAX_LAYERS)
+-					lregs[nlregs++] = ri;
++				if (nlregs >= RC_MAX_LAYERS)
++				{
++					ctx->log(RC_LOG_ERROR, "rcBuildHeightfieldLayers: layer overflow (too many overlapping walkable platforms). Try increasing RC_MAX_LAYERS.");
++					return false;
++				}
++				lregs[nlregs++] = ri;
+ 				
+ 				// Update neighbours
+ 				for (int dir = 0; dir < 4; ++dir)
