@@ -10289,6 +10289,126 @@ test "floors of striped ground bake by layer regions" {
     try bakeStripes(.layers);
 }
 
+/// An allocator whose blocks hold `fill` when they are given out, so that what
+/// is read of one before it is written is known.
+const Filling = struct {
+    child: std.mem.Allocator,
+    fill: u8,
+
+    fn allocator(self: *Filling) std.mem.Allocator {
+        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ret_addr: usize) ?[*]u8 {
+        const self: *Filling = @ptrCast(@alignCast(ctx)); // safe: `allocator` puts the Filling there
+        const block = self.child.rawAlloc(len, alignment, ret_addr) orelse return null;
+        @memset(block[0..len], self.fill);
+        return block;
+    }
+
+    fn resize(_: *anyopaque, _: []u8, _: std.mem.Alignment, _: usize, _: usize) bool {
+        return false;
+    }
+
+    fn remap(_: *anyopaque, _: []u8, _: std.mem.Alignment, _: usize, _: usize) ?[*]u8 {
+        return null;
+    }
+
+    fn free(ctx: *anyopaque, block: []u8, alignment: std.mem.Alignment, ret_addr: usize) void {
+        const self: *Filling = @ptrCast(@alignCast(ctx)); // safe: `allocator` puts the Filling there
+        self.child.rawFree(block, alignment, ret_addr);
+    }
+};
+
+/// Twice the area of a, b and c, its sign the side of a to b that c is on.
+fn turn(a: zrecast.ContourVertex, b: zrecast.ContourVertex, p: zrecast.ContourVertex) i64 {
+    return (@as(i64, b[0]) - a[0]) * (@as(i64, p[2]) - a[2]) - (@as(i64, p[0]) - a[0]) * (@as(i64, b[2]) - a[2]);
+}
+
+/// The corners of the one contour of a square of ground with a hole at each of
+/// `gone`, `wide` cells by one, which is one region.
+fn holedOutline(fill: u8, side: i32, wide: i32, gone: []const [2]i32) ![]zrecast.ContourVertex {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    var filling: Filling = .{ .child = gpa, .fill = fill };
+    zrecast.setAllocator(filling.allocator());
+    defer zrecast.resetAllocator();
+    const extent = @as(f32, @floatFromInt(side)) * 0.3;
+    const field = try zrecast.Heightfield.init(null, side, side, .{ 0, 0, 0 }, .{ extent, 8, extent }, 0.3, 0.2, &failure);
+    defer field.deinit();
+    for (0..@intCast(side)) |z| for (0..@intCast(side)) |x| {
+        const cell = [2]i32{ @intCast(x), @intCast(z) };
+        for (gone) |hole| {
+            if (cell[1] == hole[1] and cell[0] >= hole[0] and cell[0] < hole[0] + wide) break;
+        } else try field.addSpan(null, cell[0], cell[1], 0, 2, zrecast.area_walkable, 1, &failure);
+    };
+    const compact = try zrecast.CompactHeightfield.init(null, 2, 1, field, &failure);
+    defer compact.deinit();
+    try compact.buildRegions(null, .layers, 0, 0, 0, &failure);
+    const contours = try zrecast.ContourSet.init(null, compact, 0, 0, .{}, &failure);
+    defer contours.deinit();
+    var outline: ?[]zrecast.ContourVertex = null;
+    errdefer if (outline) |verts| gpa.free(verts);
+    for (0..@intCast((try contours.info(&failure)).contour_count)) |i| {
+        const contour = try contours.at(@intCast(i), &failure);
+        // A hole that was joined is left with no corners.
+        if (contour.vert_count == 0) continue;
+        if (outline != null) return error.HoleLeftOut;
+        const verts = try gpa.alloc(zrecast.ContourVertex, @intCast(contour.vert_count));
+        outline = verts;
+        try contours.verts(@intCast(i), 0, verts, &failure);
+    }
+    return outline orelse error.NoOutline;
+}
+
+/// Up to `out.len` holes, `wide` cells by one, at random places apart from one
+/// another and from the edge.
+fn scatter(random: std.Random, side: i32, wide: i32, out: [][2]i32) [][2]i32 {
+    var count: usize = 0;
+    place: for (0..out.len * 20) |_| {
+        if (count == out.len) break;
+        const hole = [2]i32{ random.intRangeLessThan(i32, 1, side - wide), random.intRangeLessThan(i32, 1, side - 1) };
+        for (out[0..count]) |other| {
+            if (@abs(other[0] - hole[0]) < wide + 1 and @abs(other[1] - hole[1]) < 2) continue :place;
+        }
+        out[count] = hole;
+        count += 1;
+    }
+    return out[0..count];
+}
+
+fn crossesItself(outline: []const zrecast.ContourVertex) bool {
+    for (outline, 0..) |a, i| {
+        const b = outline[(i + 1) % outline.len];
+        for (outline[i + 1 ..], i + 1..) |p, j| {
+            const q = outline[(j + 1) % outline.len];
+            if (turn(a, b, p) * std.math.sign(turn(a, b, q)) < 0 and turn(p, q, a) * std.math.sign(turn(p, q, b)) < 0) return true;
+        }
+    }
+    return false;
+}
+
+test "an outline joined to its holes does not cross itself, whatever memory held" {
+    const gpa = std.testing.allocator;
+    var prng = std.Random.DefaultPrng.init(17);
+    // Few holes on many fields, and as many as there is room for on a few.
+    for ([_]struct { side: i32, holes: usize, fields: usize }{ .{ .side = 20, .holes = 24, .fields = 60 }, .{ .side = 40, .holes = 260, .fields = 3 } }) |size| {
+        const places = try gpa.alloc([2]i32, size.holes);
+        defer gpa.free(places);
+        for (0..size.fields) |_| {
+            const gone = scatter(prng.random(), size.side, 2, places);
+            const outline = try holedOutline(0, size.side, 2, gone);
+            defer gpa.free(outline);
+            const again = try holedOutline(0xff, size.side, 2, gone);
+            defer gpa.free(again);
+            try std.testing.expectEqualSlices(zrecast.ContourVertex, outline, again);
+            // Four corners and four a hole, and both ends of each diagonal again.
+            try std.testing.expectEqual(4 + 6 * gone.len, outline.len);
+            try std.testing.expect(!crossesItself(outline));
+        }
+    }
+}
+
 test "contours whose polygons leave no outline are made into none" {
     var failure: zrecast.Failure = .{};
     const gpa = std.testing.allocator;

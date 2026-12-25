@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:00:00 +0000
+Subject: [PATCH 17/21] Test each diagonal to a hole at its own vertex
+
+mergeHoles joins a hole to the outline by the shortest diagonal that crosses
+nothing. It leaves out of the test the edges at the outline's end of the
+diagonal, and named that vertex by the hole's number, diags[i], instead of the
+diagonal's, diags[j]. Edges at another vertex were left out, so a diagonal that
+crosses one of them was taken; and for a hole past the number of diagonals the
+vertex was a value nobody had written, so the outline was not the same twice.
+
+The test now names the diagonal's own vertex.
+
+Evidence: zrecast's src/integration_test.zig, "an outline joined to its holes
+does not cross itself, whatever memory held"; without this patch it fails
+(measured, 2026-12-25).
+---
+ Recast/Source/RecastContour.cpp | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/Recast/Source/RecastContour.cpp b/Recast/Source/RecastContour.cpp
+index 5508a98..80bbb24 100644
+--- a/Recast/Source/RecastContour.cpp
++++ b/Recast/Source/RecastContour.cpp
+@@ -726,7 +726,8 @@ static void mergeRegionHoles(rcContext* ctx, rcContourRegion& region)
+ 	
+ 	qsort(region.holes, region.nholes, sizeof(rcContourHole), compareHoles);
+ 	
+-	int maxVerts = region.outline->nverts;
++	// Each hole joined adds the two ends of its diagonal to the outline again.
++	int maxVerts = region.outline->nverts + region.nholes*2;
+ 	for (int i = 0; i < region.nholes; i++)
+ 		maxVerts += region.holes[i].contour->nverts;
+ 	
+@@ -777,7 +778,7 @@ static void mergeRegionHoles(rcContext* ctx, rcContourRegion& region)
+ 			for (int j = 0; j < ndiags; j++)
+ 			{
+ 				const int* pt = &outline->verts[diags[j].vert*4];
+-				bool intersect = intersectSegContour(pt, corner, diags[i].vert, outline->nverts, outline->verts);
++				bool intersect = intersectSegContour(pt, corner, diags[j].vert, outline->nverts, outline->verts);
+ 				for (int k = i; k < region.nholes && !intersect; k++)
+ 					intersect |= intersectSegContour(pt, corner, -1, region.holes[k].contour->nverts, region.holes[k].contour->verts);
+ 				if (!intersect)
