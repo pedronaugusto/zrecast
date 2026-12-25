@@ -843,6 +843,36 @@ What a host acts on:
 - Run the bake where an allocation failure is fatal anyway — a cook, a tool, a loading screen with a budget; the runtime side (deserialise, query), the half a game runs, is far better behaved.
 - A host building with UBSan should read a trap inside `hashPos2` as the `ZRC_PROXIMITY_GRID_SAFE_CELL` limit.
 
+### Upstream's asserts
+
+`rcAssert` and `dtAssert` are gone in a release build, so none of them is a
+check. These are the ones in the files compiled here, apart from
+`rcAssert(ctx)`, which every call meets with a context of its own, and what
+holds each condition where they are gone. A new release's asserts are read
+against this list.
+
+| Assert | What holds it |
+|---|---|
+| `rcVectorBase`'s index, `front`, `back` and `pop_back` (`RecastAlloc.h:143-155`) | The loops round each call, which index below `size()` or test it; the arrays are upstream's own. |
+| `rcVectorBase`'s sizes (`RecastAlloc.h:187`, `:224`) | The counts are `int`s the boundary bounds. |
+| `rcCopyPolyMesh`'s empty destination, `rcBuildHeightfieldLayers`' empty set (`RecastMesh.cpp:1491-1495`, `RecastLayers.cpp:495`) | `ZRC_ERR_ALREADY_BUILT` for a mesh that holds one; the set is made by the call that fills it. |
+| `seedArrayWithPolyCenter` found a span (`RecastMeshDetail.cpp:925`) | Patch `0021`. |
+| `dividePoly` is given at most 12 vertices (`RecastRasterization.cpp:231`) | A triangle cut by the four sides of a cell has at most seven. |
+| `getOffMeshConnectionByRef`'s index (`DetourNavMesh.cpp:1522`) | The boundary refuses a polygon that is no connection, and `zrcNavMeshValidate` the image. |
+| `dtNavMeshQuery` has a navmesh, node pools and an open list | A query is only handed out after its `init` succeeded. |
+| `getPathToNode`'s chain of parents (`DetourNavMeshQuery.cpp:1183`, `:1191`, `:1197`) | It is counted by the same walk just before. |
+| A sliced search has a best node (`DetourNavMeshQuery.cpp:1524`, `:1627`) | `slicing`, set when a search starts and cleared before it is finished: `ZRC_ERR_NO_SEARCH` without one. |
+| `dtNodePool`'s and `dtNodeQueue`'s sizes (`DetourNode.cpp:59`, `:62`, `:161`) | `dtNavMeshQuery::init` refuses a count past them, and the boundary one below four. |
+| The room for a neighbour, a queued agent or a wall segment (`DetourCrowd.cpp:172`, `:244`, `:280`, `DetourLocalBoundary.cpp:71`) | The count above it is the smaller of the two rooms, for any distance or time that compares. Each is of positions `zrc::IsPosition` or the image validator took, or a sum of finite steps, so none is NaN, which would be written one past the end. |
+| An agent's corridor has a path (`DetourCrowd.cpp:698`, `:813`) | `addAgent` resets it to one polygon, and nothing upstream does leaves it with none. |
+| `dtObstacleAvoidanceDebugData`'s arrays and sample count | `max_samples` is at least 1 at the boundary, and the object is destroyed when an array was refused. |
+| `dtMergeCorridorEndMoved` fits (`DetourPathCorridor.cpp:103`) | The boundary holds `path_count` and `visited_count` to `max_path`, and a corridor is at least `ZRC_PATH_CORRIDOR_MIN_PATH` long. |
+| `dtPathCorridor` is made once, and has its array (`DetourPathCorridor.cpp:217` and each `m_path`) | The handle's `init` runs once, in the call that makes it. |
+| `dtPathCorridor` has a path (`DetourPathCorridor.cpp:256`, `:386`, `:442`, `:480`, `:514`) and it fits (`:515`) | `HasPath` in `ffi/zrecast_corridor.cpp`, which asks for a position too; upstream does not assert that one, and its constructor leaves it unwritten. `setCorridor` takes 1 to `max_path` polygons, all of which fit. |
+| `dtProximityGrid`'s sizes (`DetourProximityGrid.cpp:68-69`) | The boundary's limits for a grid of its own; a crowd's are from its agent count and radius, both checked. |
+| `dtTileCache` and its builder have an allocator and a compressor | `ffi/zrecast_tilecache.cpp` gives them its own. |
+| `appendVertex` has room, an assert patch `0013` adds | The same patch: the walk is counted before it is written. |
+
 ### Moving to a new release
 
 1. Re-pin the `recastnavigation` dependency at the new tag and its commit
