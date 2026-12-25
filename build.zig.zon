@@ -1,6 +1,6 @@
 .{
     .name = .zrecast,
-    .version = "0.1.1",
+    .version = "0.2.0",
     .minimum_zig_version = "0.17.1",
     .fingerprint = 0xf1b06206e107955a,
     .paths = .{

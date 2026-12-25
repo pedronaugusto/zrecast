@@ -8,91 +8,7 @@ not express, so a port has the reason and not only the diff.
 
 ## [Unreleased]
 
-### Security
-
-0.1.1 and 0.1.0 could be made to read or write memory that was not theirs, to
-stop or never to return, by the ground a host bakes, by the bytes of a tile
-cache layer and by the positions and sizes it passes on. If any of them comes
-from outside, a map a player made, a downloaded level or a position a client
-sent, update.
-From the ground:
-- `PolyMesh.bake` and `PolyMesh.bakeTile` with the `monotone` or the `layers`
-  partition, `CompactHeightfield.buildRegions` with either and
-  `HeightfieldLayerSet.init` wrote past the end of a heap array. It had room
-  for as many runs of connected ground in a row as the row has cells, and a row
-  has runs on every floor: several floors under one another, with steps between
-  their cells or, for a bake, stripes of different areas, are enough. The
-  default partition, `watershed`, has no such array.
-- A bake with a `detail_sample_dist` of 0, which is documented to turn height
-  detail off, read before an array for every polygon and ended the process. The
-  detail is then the polygon's own corners.
-- `polyMeshBuildDetail` read outside the field when the mesh reached past it,
-  and read and wrote before two arrays when the field had no ground at a
-  polygon. It refuses both, as `error.InvalidArgument` and `error.BakeFailed`.
-  After a failure the mesh has no detail, and can be given one. A sample
-  distance above 0 and below 0.9 cells is `error.InvalidArgument`, as it was
-  for a bake: it asked for samples without number, until memory ended.
-- `CompactHeightfield.setSpans` refuses a connection to a span the neighbour
-  cell does not have, a region the field does not have, and a region in the
-  field's border. Each sent a later stage reading outside the field.
-- A region with many holes could need more room than the array that joins them
-  to its outline had, two places short for each hole joined. This is from
-  reading the source; no level was seen to write past it.
-- `markWalkableTriangles` and `clearUnwalkableTriangles` read outside the
-  vertices when their areas lay over the mesh's triangles, and so could a bake
-  whose log did: an index was changed after it was checked. No call takes an
-  array to write that shares a byte with another it is given; it is
-  `error.InvalidArgument`. That holds for `distancePointToPolyEdges`,
-  `randomPointInConvexPoly`, `offsetPoly`, `findStraightPath`,
-  `findPolysAroundCircle`, `findPolysAroundShape`, `findLocalNeighbourhood`,
-  `polyWallSegments` and the three `mergeCorridor` calls as well, which
-  answered with wrong values. `slicedFindPathFinalizePartial` still takes one
-  array for both paths.
-
-From a layer's bytes, through `TileCache.addTile`,
-`TileCacheLayer.initFromBytes` and what is built of them:
-- A tile cache layer whose cells claim a connection off its grid is refused
-  wherever it enters: `buildTileCacheLayer` returns `error.InvalidArgument`,
-  and `TileCacheLayer.initFromBytes` and `TileCache.addTile` return
-  `error.BadFormat`. Upstream's contour walk follows a connection with no
-  bounds test, so building such a layer read past the layer's buffers. A
-  layer from bytes is also held to the header checks `buildTileCacheLayer`
-  makes, which `addTile` never applied; `addTile` now decompresses the layer
-  once to check it.
-- A compressed layer of one cell builds. Upstream's contour walk stopped after
-  width × height steps where one cell needs five, left no vertex and divided by
-  their number, so sixty bytes a host loaded could stop the process. The same
-  short limit cut open the contour of any layer narrower than five cells and of
-  any region that winds. An outline is now walked to its end and has the room
-  that takes, so a tile cache can give such a tile more ground than it did.
-  What still refuses a layer, with `error.BufferTooSmall`, is one that runs out
-  of numbers, at `TileCacheContourSet.init` and `TileCachePolyMesh.init`.
-- A tile cache layer in which the polygons round a vertex leave no outline no
-  longer reads past an array when that vertex is removed.
-- `TileCacheLayer.buildRegions`, and with it every tile cache build, keeps all
-  the neighbours of a region. A region that touched more than sixteen others,
-  as ground along a railing does, wrote past an array.
-- `TileCacheContourSet.init` answers `error.NotFound` for a layer whose
-  regions were never built, or whose last `buildRegions` failed. It sized an
-  array for no regions and wrote past it. `TileCacheLayer.regions` answers for
-  a layer that has none.
-
-From positions and sizes:
-- A finite position past 1e18 is `error.InvalidArgument` in every call that
-  takes one. The crowd, the corridor and the tile cache already refused it;
-  a query, the path queue, a geometry function, a triangle mesh or an area
-  volume let it through, and `NavMeshQuery.closestPointOnPoly` at 1e20
-  dereferenced null.
-- An obstacle or a `TileCache.queryTiles` box of any size is answered in time
-  bounded by the tiles the cache holds, not by the size of the box: a cylinder
-  of a million metres did not return. A large one also marks what it covers,
-  where its far side overflowed an `int` and it could mark nothing.
-- A `PathCorridor` that was never put anywhere, by `reset` or `fixStart`, was
-  moved and looked along from memory nobody had written, with a path from
-  `setCorridor` or without. `findCorners`, `optimizeVisibility`,
-  `optimizeTopology`, `trimInvalid`, `movePosition` and `moveTargetPosition`
-  are `error.InvalidArgument` on it, and `moveOverOffMeshConnection` moves
-  nothing.
+## [0.2.0] - 2026-12-25
 
 ### Breaking
 
@@ -397,7 +313,6 @@ From positions and sizes:
   survives and a target the host could not run are named rather than passed.
   README's numbers come from `bay measurements`, and the gate refuses a stale
   block.
-
 - The tests run on [shakedown](https://github.com/pedronaugusto/shakedown):
   every parser of a host's bytes has a property, under the fuzzer too, and
   the allocation sweep is `everyFault`. The suite's random image mutations
@@ -408,7 +323,6 @@ From positions and sizes:
   boundary's checks, the cook's determinism, the record of upstream's
   behaviour and how the package is tested, folding in BINDING.md, UPSTREAM.md
   and the six files under `docs/`.
-
 - Comments are held to a cap, six lines above a declaration and fourteen for a
   file or section header, with a stated cap of sixteen for a doc block in
   `ffi/zrecast.h`, which holds the C contract only. Rationale that lived in
@@ -509,6 +423,92 @@ From positions and sizes:
   is built or added, not by each later rebuild of its tile.
 - A tile cache tile with a long outline builds in the square of its corners,
   not the cube, into the polygons it had.
+
+### Security
+
+0.1.1 and 0.1.0 could be made to read or write memory that was not theirs, to
+stop or never to return, by the ground a host bakes, by the bytes of a tile
+cache layer and by the positions and sizes it passes on. If any of them comes
+from outside, a map a player made, a downloaded level or a position a client
+sent, update.
+From the ground:
+- `PolyMesh.bake` and `PolyMesh.bakeTile` with the `monotone` or the `layers`
+  partition, `CompactHeightfield.buildRegions` with either and
+  `HeightfieldLayerSet.init` wrote past the end of a heap array. It had room
+  for as many runs of connected ground in a row as the row has cells, and a row
+  has runs on every floor: several floors under one another, with steps between
+  their cells or, for a bake, stripes of different areas, are enough. The
+  default partition, `watershed`, has no such array.
+- A bake with a `detail_sample_dist` of 0, which is documented to turn height
+  detail off, read before an array for every polygon and ended the process. The
+  detail is then the polygon's own corners.
+- `polyMeshBuildDetail` read outside the field when the mesh reached past it,
+  and read and wrote before two arrays when the field had no ground at a
+  polygon. It refuses both, as `error.InvalidArgument` and `error.BakeFailed`.
+  After a failure the mesh has no detail, and can be given one. A sample
+  distance above 0 and below 0.9 cells is `error.InvalidArgument`, as it was
+  for a bake: it asked for samples without number, until memory ended.
+- `CompactHeightfield.setSpans` refuses a connection to a span the neighbour
+  cell does not have, a region the field does not have, and a region in the
+  field's border. Each sent a later stage reading outside the field.
+- A region with many holes could need more room than the array that joins them
+  to its outline had, two places short for each hole joined. This is from
+  reading the source; no level was seen to write past it.
+- `markWalkableTriangles` and `clearUnwalkableTriangles` read outside the
+  vertices when their areas lay over the mesh's triangles, and so could a bake
+  whose log did: an index was changed after it was checked. No call takes an
+  array to write that shares a byte with another it is given; it is
+  `error.InvalidArgument`. That holds for `distancePointToPolyEdges`,
+  `randomPointInConvexPoly`, `offsetPoly`, `findStraightPath`,
+  `findPolysAroundCircle`, `findPolysAroundShape`, `findLocalNeighbourhood`,
+  `polyWallSegments` and the three `mergeCorridor` calls as well, which
+  answered with wrong values. `slicedFindPathFinalizePartial` still takes one
+  array for both paths.
+
+From a layer's bytes, through `TileCache.addTile`,
+`TileCacheLayer.initFromBytes` and what is built of them:
+- A tile cache layer whose cells claim a connection off its grid is refused
+  wherever it enters: `buildTileCacheLayer` returns `error.InvalidArgument`,
+  and `TileCacheLayer.initFromBytes` and `TileCache.addTile` return
+  `error.BadFormat`. Upstream's contour walk follows a connection with no
+  bounds test, so building such a layer read past the layer's buffers. A
+  layer from bytes is also held to the header checks `buildTileCacheLayer`
+  makes, which `addTile` never applied; `addTile` now decompresses the layer
+  once to check it.
+- A compressed layer of one cell builds. Upstream's contour walk stopped after
+  width × height steps where one cell needs five, left no vertex and divided by
+  their number, so sixty bytes a host loaded could stop the process. The same
+  short limit cut open the contour of any layer narrower than five cells and of
+  any region that winds. An outline is now walked to its end and has the room
+  that takes, so a tile cache can give such a tile more ground than it did.
+  What still refuses a layer, with `error.BufferTooSmall`, is one that runs out
+  of numbers, at `TileCacheContourSet.init` and `TileCachePolyMesh.init`.
+- A tile cache layer in which the polygons round a vertex leave no outline no
+  longer reads past an array when that vertex is removed.
+- `TileCacheLayer.buildRegions`, and with it every tile cache build, keeps all
+  the neighbours of a region. A region that touched more than sixteen others,
+  as ground along a railing does, wrote past an array.
+- `TileCacheContourSet.init` answers `error.NotFound` for a layer whose
+  regions were never built, or whose last `buildRegions` failed. It sized an
+  array for no regions and wrote past it. `TileCacheLayer.regions` answers for
+  a layer that has none.
+
+From positions and sizes:
+- A finite position past 1e18 is `error.InvalidArgument` in every call that
+  takes one. The crowd, the corridor and the tile cache already refused it;
+  a query, the path queue, a geometry function, a triangle mesh or an area
+  volume let it through, and `NavMeshQuery.closestPointOnPoly` at 1e20
+  dereferenced null.
+- An obstacle or a `TileCache.queryTiles` box of any size is answered in time
+  bounded by the tiles the cache holds, not by the size of the box: a cylinder
+  of a million metres did not return. A large one also marks what it covers,
+  where its far side overflowed an `int` and it could mark nothing.
+- A `PathCorridor` that was never put anywhere, by `reset` or `fixStart`, was
+  moved and looked along from memory nobody had written, with a path from
+  `setCorridor` or without. `findCorners`, `optimizeVisibility`,
+  `optimizeTopology`, `trimInvalid`, `movePosition` and `moveTargetPosition`
+  are `error.InvalidArgument` on it, and `moveOverOffMeshConnection` moves
+  nothing.
 
 ## [0.1.1] - 2026-09-04
 
