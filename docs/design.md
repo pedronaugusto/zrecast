@@ -423,6 +423,16 @@ in every build configuration. A NaN coordinate is worse: `rcCalcBounds`
 propagates it into the grid size, and the heightfield allocation is then
 computed from garbage. Both are rejected at the door.
 
+### Arrays that share memory
+
+An array is checked and then used, so one the call writes over it would change
+it in between: an area over a triangle's indices makes an index past the
+vertices. `zrc::Apart` refuses that in every call that writes an array and is
+given another, a bake's log among them. `slicedFindPathFinalizePartial` is the
+one exception, as upstream reads the whole of the old path before it writes. A
+test finds those calls by their declarations and fails for one that is not in
+its list.
+
 ### The spare bounding-volume node
 
 A tile reserves two bounding-volume nodes per polygon and the tree fills

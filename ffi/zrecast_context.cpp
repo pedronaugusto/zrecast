@@ -174,6 +174,11 @@ ZrcResult zrcMarkWalkableTriangles(const ZrcBuildContext* context,
   if (mesh == nullptr || out_areas == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   const ZrcResult mesh_valid = zrc::ValidateTriMesh(*mesh);
   if (mesh_valid != ZRC_OK) return mesh_valid;
+  if (!zrc::Apart(1, {{out_areas, mesh->tri_count, 1},
+                      {mesh->verts, mesh->vert_count, 3 * sizeof(float)},
+                      {mesh->tris, mesh->tri_count, 3 * sizeof(int)}})) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   if (!IsValidSlopeAngle(walkable_slope_angle)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
@@ -196,6 +201,11 @@ ZrcResult zrcClearUnwalkableTriangles(const ZrcBuildContext* context,
   if (mesh == nullptr || io_areas == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   const ZrcResult mesh_valid = zrc::ValidateTriMesh(*mesh);
   if (mesh_valid != ZRC_OK) return mesh_valid;
+  if (!zrc::Apart(1, {{io_areas, mesh->tri_count, 1},
+                      {mesh->verts, mesh->vert_count, 3 * sizeof(float)},
+                      {mesh->tris, mesh->tri_count, 3 * sizeof(int)}})) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   if (!IsValidSlopeAngle(walkable_slope_angle)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }

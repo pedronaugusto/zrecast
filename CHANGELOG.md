@@ -34,6 +34,16 @@ From the ground:
 - `CompactHeightfield.setSpans` refuses a connection to a span the neighbour
   cell does not have, a region the field does not have, and a region in the
   field's border. Each sent a later stage reading outside the field.
+- `markWalkableTriangles` and `clearUnwalkableTriangles` read outside the
+  vertices when their areas lay over the mesh's triangles, and so could a bake
+  whose log did: an index was changed after it was checked. No call takes an
+  array to write that shares a byte with another it is given; it is
+  `error.InvalidArgument`. That holds for `distancePointToPolyEdges`,
+  `randomPointInConvexPoly`, `offsetPoly`, `findStraightPath`,
+  `findPolysAroundCircle`, `findPolysAroundShape`, `findLocalNeighbourhood`,
+  `polyWallSegments` and the three `mergeCorridor` calls as well, which
+  answered with wrong values. `slicedFindPathFinalizePartial` still takes one
+  array for both paths.
 
 From a layer's bytes, through `TileCache.addTile`,
 `TileCacheLayer.initFromBytes` and what is built of them:

@@ -423,6 +423,12 @@ ZrcResult zrcFindStraightPath(const ZrcNavMeshQuery* query,
   if (out_refs != nullptr && max_refs < max_points) {
     return ZRC_ERR_BUFFER_TOO_SMALL;
   }
+  if (!zrc::Apart(3, {{out_points, max_points, 3 * sizeof(float)},
+                      {out_flags, max_points, 1},
+                      {out_refs, max_points, sizeof(ZrcPolyRef)},
+                      {path, path_count, sizeof(ZrcPolyRef)}})) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   // The corridor's references are not scanned here: findStraightPath already
   // validates every element (DetourNavMeshQuery.cpp:1807, 2255), so an
   // O(path_count) scan would repeat that work per frame per agent and catch
@@ -904,6 +910,11 @@ ZrcResult zrcFindPolysAroundCircle(
   if (start_ref == 0) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsFinite(radius) || radius < 0.f) return ZRC_ERR_INVALID_ARGUMENT;
   if (max_result < 0) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::Apart(3, {{out_refs, max_result, sizeof(ZrcPolyRef)},
+                      {out_parents, max_result, sizeof(ZrcPolyRef)},
+                      {out_costs, max_result, sizeof(float)}})) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
 
   // One of the five entry points that clears the shared node pool
   // (DetourNavMeshQuery.cpp:2742); see CheckNotSlicing.
@@ -943,6 +954,12 @@ ZrcResult zrcFindPolysAroundShape(
     if (!zrc::IsPosition(&verts[i * 3])) return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (max_result < 0) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::Apart(3, {{out_refs, max_result, sizeof(ZrcPolyRef)},
+                      {out_parents, max_result, sizeof(ZrcPolyRef)},
+                      {out_costs, max_result, sizeof(float)},
+                      {verts, vert_count, 3 * sizeof(float)}})) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
 
   // One of the five entry points that clears the shared node pool
   // (DetourNavMeshQuery.cpp:2919); see CheckNotSlicing.
@@ -1003,6 +1020,10 @@ ZrcResult zrcFindLocalNeighbourhood(
   if (start_ref == 0) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsFinite(radius) || radius < 0.f) return ZRC_ERR_INVALID_ARGUMENT;
   if (max_result < 0) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::Apart(2, {{out_refs, max_result, sizeof(ZrcPolyRef)},
+                      {out_parents, max_result, sizeof(ZrcPolyRef)}})) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
 
   const ZrcResult ready = BeginQueryPoint(query, filter, center);
   if (ready != ZRC_OK) return ready;
@@ -1039,6 +1060,10 @@ ZrcResult zrcPolyWallSegments(const ZrcNavMeshQuery* query, ZrcPolyRef ref,
   }
   if (ref == 0) return ZRC_ERR_INVALID_ARGUMENT;
   if (filter == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::Apart(2, {{out_verts, max_segments, 6 * sizeof(float)},
+                      {out_refs, max_segments, sizeof(ZrcPolyRef)}})) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
 
   int count = 0;
   const dtStatus status = query->impl->getPolyWallSegments(

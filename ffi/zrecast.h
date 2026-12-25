@@ -532,6 +532,7 @@ typedef struct ZrcAreaAuthoring {
 ///   regions -> contours -> polygon mesh -> detail mesh
 ///
 /// `authoring` and `log` may both be NULL. On failure `*out` is left NULL.
+/// The log's buffer shares no byte with an array of the other two.
 ///
 /// With no authoring, every polygon that comes out walkable is given area
 /// ZRC_AREA_WALKABLE and flags ZRC_POLY_FLAG_WALKABLE, so the default query
@@ -749,8 +750,9 @@ ZRC_API ZrcResult zrcCalcGridSize(const float* bmin, const float* bmax,
 /// Writes ZRC_AREA_WALKABLE into `out_areas` for every triangle whose slope is
 /// within `walkable_slope_angle`, and leaves the rest untouched.
 ///
-/// `out_areas` has one byte per triangle. Untouched means untouched: a host
-/// zeroes the array first, or reuses one it has already marked.
+/// `out_areas` has one byte per triangle and shares none with `mesh`.
+/// Untouched means untouched: a host zeroes the array first, or reuses one it
+/// has already marked.
 ///
 /// The slope threshold is computed from a polynomial cosine rather than the
 /// host's `cosf`, which the C standard does not require to be correctly

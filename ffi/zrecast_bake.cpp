@@ -20,6 +20,40 @@ namespace {
 // failed bake can say *which* stage failed and why.
 //===----------------------------------------------------------------------===//
 
+/// Whether the log shares no byte with an array the bake reads: it is written
+/// to between a stage's use of them and the next. Counts are not checked yet,
+/// and one the bake refuses is passed over here.
+bool LogIsApart(const ZrcBakeLog& log, const ZrcTriMesh& mesh,
+                const ZrcAreaAuthoring* authoring) {
+  const zrc::Extent buffer(log.buffer, 1, log.capacity);
+  if (!zrc::Apart(1, {buffer,
+                      {mesh.verts, mesh.vert_count, 3 * sizeof(float)},
+                      {mesh.tris, mesh.tri_count, 3 * sizeof(int)}})) {
+    return false;
+  }
+  if (authoring == nullptr) return true;
+  if (!zrc::Apart(1, {buffer,
+                      {authoring->volumes, authoring->volume_count,
+                       sizeof(ZrcAreaVolume)},
+                      {authoring->area_flags, ZRC_MAX_AREAS,
+                       sizeof(uint16_t)}})) {
+    return false;
+  }
+  if (authoring->volumes == nullptr || authoring->volume_count > 65536) {
+    return true;
+  }
+  for (int i = 0; i < authoring->volume_count; ++i) {
+    const ZrcAreaVolume& volume = authoring->volumes[i];
+    if (volume.shape != ZRC_VOLUME_CONVEX) continue;
+    if (!zrc::Apart(1, {buffer,
+                        {volume.verts, volume.vert_count,
+                         3 * sizeof(float)}})) {
+      return false;
+    }
+  }
+  return true;
+}
+
 class BakeContext : public rcContext {
  public:
   BakeContext(char* buffer, size_t capacity)
@@ -641,6 +675,10 @@ ZrcResult zrcPolyMeshBake(const ZrcBakeConfig* config, const ZrcTriMesh* mesh,
     return ZRC_ERR_INVALID_ARGUMENT;
   }
 
+  if (log != nullptr && !LogIsApart(*log, *mesh, authoring)) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
+
   BakeContext ctx(log != nullptr ? log->buffer : nullptr,
                   log != nullptr ? log->capacity : 0);
 
@@ -705,6 +743,10 @@ ZrcResult zrcPolyMeshBakeTile(const ZrcBakeConfig* config,
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   if (log != nullptr && log->buffer == nullptr && log->capacity != 0) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
+
+  if (log != nullptr && !LogIsApart(*log, *mesh, authoring)) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
 

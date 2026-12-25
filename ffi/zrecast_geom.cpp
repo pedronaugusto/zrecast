@@ -116,6 +116,11 @@ ZrcResult zrcDistancePointToPolyEdges(const float* point, const float* verts,
   if (!zrc::IsPosition(point)) return ZRC_ERR_INVALID_ARGUMENT;
   const ZrcResult poly_valid = ValidatePolygon(verts, vert_count);
   if (poly_valid != ZRC_OK) return poly_valid;
+  if (!zrc::Apart(2, {{out_edge_dist_sqr, vert_count, sizeof(float)},
+                      {out_edge_t, vert_count, sizeof(float)},
+                      {verts, vert_count, 3 * sizeof(float)}})) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
 
   // Writes vert_count entries into both arrays, indexed by each edge's
   // starting vertex; both are already sized for that by the caller's contract.
@@ -295,6 +300,10 @@ ZrcResult zrcRandomPointInConvexPoly(const float* verts, int32_t vert_count,
   if (scratch == nullptr || scratch_count < vert_count) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
+  if (!zrc::Apart(1, {{scratch, vert_count, sizeof(float)},
+                      {verts, vert_count, 3 * sizeof(float)}})) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   if (!zrc::IsFinite(s) || s < 0.f || s > 1.f) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsFinite(t) || t < 0.f || t > 1.f) return ZRC_ERR_INVALID_ARGUMENT;
 
@@ -312,6 +321,10 @@ ZrcResult zrcOffsetPoly(const float* verts, int32_t vert_count, float offset,
   if (!zrc::IsFinite(offset)) return ZRC_ERR_INVALID_ARGUMENT;
   if (out_verts == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   if (max_out_verts < 1 || max_out_verts > kMaxPolyVerts) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
+  if (!zrc::Apart(1, {{out_verts, max_out_verts, 3 * sizeof(float)},
+                      {verts, vert_count, 3 * sizeof(float)}})) {
     return ZRC_ERR_INVALID_ARGUMENT;
   }
 

@@ -11155,3 +11155,230 @@ test "build times reach a context's log hook" {
         zrecast.logBuildTimes(null, -1, &failure),
     );
 }
+
+/// The calls of the C boundary that write an array of the caller's and are
+/// given another, by name; a test below holds the list whole.
+const ArrayCall = enum {
+    zrcPolyMeshBake,
+    zrcPolyMeshBakeTile,
+    zrcMarkWalkableTriangles,
+    zrcClearUnwalkableTriangles,
+    zrcDistancePointToPolyEdges,
+    zrcRandomPointInConvexPoly,
+    zrcOffsetPoly,
+    zrcFindStraightPath,
+    zrcSlicedFindPathFinalizePartial,
+    zrcFindPolysAroundCircle,
+    zrcFindPolysAroundShape,
+    zrcFindLocalNeighbourhood,
+    zrcPolyWallSegments,
+    zrcMergeCorridorStartMoved,
+    zrcMergeCorridorEndMoved,
+    zrcMergeCorridorStartShortcut,
+};
+
+/// Makes one of those calls with each array where it is told to put it.
+const ArrayCaller = struct {
+    world: World,
+    ends: Endpoints,
+    path: []const zrecast.PolyRef,
+
+    const max = 6;
+    const room = 16;
+    const Place = [*]align(8) u8;
+    const square = [12]f32{ -9, 0, -9, -9, 0, -7, -7, 0, -7, -7, 0, -9 };
+    const flags: [c.max_areas]u16 = @splat(0);
+
+    /// The bytes of each array, the ones the call writes first.
+    const Arrays = struct { written: usize, bytes: []const usize };
+
+    fn arrays(self: ArrayCaller, call: ArrayCall, out: *[max]usize) Arrays {
+        const verts = fixture.vert_count * 12;
+        const tris = fixture.tri_count * 12;
+        const refs = room * @sizeOf(zrecast.PolyRef);
+        const path = self.path.len * @sizeOf(zrecast.PolyRef);
+        const found: struct { usize, [max]usize, usize } = switch (call) {
+            .zrcPolyMeshBake, .zrcPolyMeshBakeTile => .{ 1, .{ 64, verts, tris, @sizeOf(c.AreaVolume), @sizeOf(@TypeOf(square)), @sizeOf(@TypeOf(flags)) }, 6 },
+            .zrcMarkWalkableTriangles, .zrcClearUnwalkableTriangles => .{ 1, .{ fixture.tri_count, verts, tris, 0, 0, 0 }, 3 },
+            .zrcDistancePointToPolyEdges => .{ 2, .{ 16, 16, 48, 0, 0, 0 }, 3 },
+            .zrcRandomPointInConvexPoly => .{ 1, .{ 16, 48, 0, 0, 0, 0 }, 2 },
+            .zrcOffsetPoly => .{ 1, .{ room * 12, 48, 0, 0, 0, 0 }, 2 },
+            .zrcFindStraightPath => .{ 3, .{ room * 12, room, refs, path, 0, 0 }, 4 },
+            .zrcSlicedFindPathFinalizePartial => .{ 1, .{ refs, path, 0, 0, 0, 0 }, 2 },
+            .zrcFindPolysAroundCircle => .{ 3, .{ refs, refs, room * 4, 0, 0, 0 }, 3 },
+            .zrcFindPolysAroundShape => .{ 3, .{ refs, refs, room * 4, 48, 0, 0 }, 4 },
+            .zrcFindLocalNeighbourhood => .{ 2, .{ refs, refs, 0, 0, 0, 0 }, 2 },
+            .zrcPolyWallSegments => .{ 2, .{ room * 24, refs, 0, 0, 0, 0 }, 2 },
+            .zrcMergeCorridorStartMoved, .zrcMergeCorridorEndMoved, .zrcMergeCorridorStartShortcut => .{ 1, .{ refs, path, 0, 0, 0, 0 }, 2 },
+        };
+        out.* = found[1];
+        return .{ .written = found[0], .bytes = out[0..found[2]] };
+    }
+
+    fn put(comptime T: type, at: Place, items: []const T) [*]T {
+        const to: [*]T = @ptrCast(@alignCast(at)); // safe: a place is aligned to eight bytes
+        @memcpy(to, items);
+        return to;
+    }
+
+    fn ok(result: c.Result) !void {
+        return switch (result) {
+            .ok => {},
+            .invalid_argument => error.Refused,
+            else => error.Unexpected,
+        };
+    }
+
+    fn run(self: ArrayCaller, call: ArrayCall, at: [max]Place) !void {
+        var failure: zrecast.Failure = .{};
+        const query = self.world.query.handle;
+        const filter = self.world.filter.handle;
+        const start = self.ends.start.ref.?; // safe: `Endpoints.find` found both
+        const here = self.ends.start.point;
+        const there = self.ends.goal.point;
+        const n: i32 = @intCast(self.path.len);
+        var count: i32 = 0;
+        var bit: c.Bool = c.c_false;
+        switch (call) {
+            .zrcPolyMeshBake, .zrcPolyMeshBakeTile => {
+                const geometry = fixtureMesh();
+                var volume = std.mem.zeroes(c.AreaVolume);
+                volume.area = c.area_walkable;
+                volume.y_max = 1;
+                volume.verts = @ptrCast(@alignCast(at[4])); // safe: a place is aligned to eight bytes
+                volume.vert_count = 4;
+                const mesh: c.TriMesh = .{
+                    .verts = put(f32, at[1], geometry.verts),
+                    .vert_count = fixture.vert_count,
+                    .tris = put(i32, at[2], geometry.tris),
+                    .tri_count = fixture.tri_count,
+                };
+                const authoring: c.AreaAuthoring = .{
+                    .volumes = put(c.AreaVolume, at[3], &.{volume}),
+                    .volume_count = 1,
+                    .area_flags = put(u16, at[5], &flags)[0..c.max_areas],
+                };
+                _ = put(f32, at[4], &square);
+                var log: c.BakeLog = .{ .buffer = at[0], .capacity = 64 };
+                if (call == .zrcPolyMeshBake) {
+                    var baked: *c.PolyMesh = undefined;
+                    try ok(c.zrcPolyMeshBake(&zrecast.defaultConfig(), &mesh, &authoring, &log, &baked));
+                    c.zrcPolyMeshDestroy(baked);
+                } else {
+                    const grid = try zrecast.tileGrid(tiledConfig(), geometry, &failure);
+                    var baked: ?*c.PolyMesh = null;
+                    try ok(c.zrcPolyMeshBakeTile(&tiledConfig(), &mesh, &grid, 0, 0, &authoring, &log, &baked));
+                    c.zrcPolyMeshDestroy(baked);
+                }
+            },
+            .zrcMarkWalkableTriangles, .zrcClearUnwalkableTriangles => {
+                const geometry = fixtureMesh();
+                const mesh: c.TriMesh = .{
+                    .verts = put(f32, at[1], geometry.verts),
+                    .vert_count = fixture.vert_count,
+                    .tris = put(i32, at[2], geometry.tris),
+                    .tri_count = fixture.tri_count,
+                };
+                try ok(if (call == .zrcMarkWalkableTriangles)
+                    c.zrcMarkWalkableTriangles(null, 45, &mesh, at[0])
+                else
+                    c.zrcClearUnwalkableTriangles(null, 45, &mesh, at[0]));
+            },
+            .zrcDistancePointToPolyEdges => try ok(c.zrcDistancePointToPolyEdges(&here, put(f32, at[2], &square), 4, @ptrCast(at[0]), @ptrCast(at[1]), &bit)),
+            .zrcRandomPointInConvexPoly => {
+                var point: [3]f32 = undefined;
+                try ok(c.zrcRandomPointInConvexPoly(put(f32, at[1], &square), 4, @ptrCast(at[0]), 4, 0.5, 0.5, &point));
+            },
+            .zrcOffsetPoly => try ok(c.zrcOffsetPoly(put(f32, at[1], &square), 4, 0.5, @ptrCast(at[0]), room, &count)),
+            .zrcFindStraightPath => try ok(c.zrcFindStraightPath(query, &here, &there, put(zrecast.PolyRef, at[3], self.path), n, 0, @ptrCast(at[0]), room, at[1], room, @ptrCast(at[2]), room, &count, null)),
+            .zrcSlicedFindPathFinalizePartial => {
+                try self.world.query.slicedFindPathInit(start, self.ends.goal.ref.?, here, there, self.world.filter, .{}, &failure);
+                while ((try self.world.query.slicedFindPathUpdate(64, &failure)).in_progress) {}
+                try ok(c.zrcSlicedFindPathFinalizePartial(query, put(zrecast.PolyRef, at[1], self.path), n, @ptrCast(at[0]), room, &count, null));
+                const path: [*]const zrecast.PolyRef = @ptrCast(at[0]);
+                try std.testing.expectEqualSlices(zrecast.PolyRef, self.path, path[0..@intCast(count)]);
+            },
+            .zrcFindPolysAroundCircle => try ok(c.zrcFindPolysAroundCircle(query, start, &here, 4, filter, @ptrCast(at[0]), @ptrCast(at[1]), @ptrCast(at[2]), room, &count, null)),
+            .zrcFindPolysAroundShape => try ok(c.zrcFindPolysAroundShape(query, start, put(f32, at[3], &square), 4, filter, @ptrCast(at[0]), @ptrCast(at[1]), @ptrCast(at[2]), room, &count, null)),
+            .zrcFindLocalNeighbourhood => try ok(c.zrcFindLocalNeighbourhood(query, start, &here, 1, filter, @ptrCast(at[0]), @ptrCast(at[1]), room, &count, null)),
+            .zrcPolyWallSegments => try ok(c.zrcPolyWallSegments(query, start, filter, @ptrCast(at[0]), @ptrCast(at[1]), room, &count, null)),
+            inline .zrcMergeCorridorStartMoved, .zrcMergeCorridorEndMoved, .zrcMergeCorridorStartShortcut => |merge| {
+                const path = put(zrecast.PolyRef, at[0], self.path);
+                try ok(@field(c, @tagName(merge))(path, n, room, put(zrecast.PolyRef, at[1], self.path), n, &count));
+            },
+        }
+    }
+};
+
+test "an array a call writes shares no byte with another it is given" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    const world = try World.init();
+    defer world.deinit();
+    const ends = try Endpoints.find(world);
+    var refs: [ArrayCaller.room]zrecast.PolyRef = undefined;
+    const found = try world.query.findPath(ends.start.ref.?, ends.goal.ref.?, ends.start.point, ends.goal.point, world.filter, &refs, &failure);
+    try std.testing.expect(found.len > 1);
+    const caller: ArrayCaller = .{ .world = world, .ends = ends, .path = refs[0..found.len] };
+
+    const memory = try gpa.alignedAlloc(u8, .@"8", 1024 * ArrayCaller.max);
+    defer gpa.free(memory);
+    for (std.enums.values(ArrayCall)) |call| {
+        errdefer std.debug.print("{t}\n", .{call});
+        var sizes: [ArrayCaller.max]usize = undefined;
+        const arrays = caller.arrays(call, &sizes);
+        // End to end, which is no overlap.
+        var at: [ArrayCaller.max]ArrayCaller.Place = @splat(memory.ptr);
+        var next: usize = 0;
+        for (arrays.bytes, at[0..arrays.bytes.len]) |bytes, *place| {
+            place.* = @alignCast(memory.ptr + next);
+            next += std.mem.alignForward(usize, bytes, 8);
+        }
+        try caller.run(call, at);
+        for (0..arrays.written) |i| for (i + 1..arrays.bytes.len) |j| for ([_]usize{ arrays.bytes[j] / 2, 8, 0 }) |before| {
+            for (&at, 0..) |*place, k| place.* = @alignCast(memory.ptr + 1024 * k + 512);
+            at[j] = @alignCast(at[i] - std.mem.alignBackward(usize, before, 8));
+            errdefer std.debug.print("array {d} from {d} bytes before array {d}\n", .{ j, before, i });
+            // Upstream reads the whole of the path it is given before it
+            // writes any of the one it answers with.
+            if (call == .zrcSlicedFindPathFinalizePartial) {
+                try caller.run(call, at);
+            } else try std.testing.expectError(error.Refused, caller.run(call, at));
+        };
+    }
+}
+
+test "every call that writes one of several arrays is held to them being apart" {
+    @setEvalBranchQuota(100_000);
+    comptime var calls: usize = 0;
+    inline for (@typeInfo(c).@"struct".decl_names) |name| {
+        const Decl = @TypeOf(@field(c, name));
+        if (@typeInfo(Decl) != .@"fn") continue;
+        comptime var written: usize = 0;
+        comptime var read: usize = 0;
+        comptime var logs = false;
+        inline for (@typeInfo(Decl).@"fn".param_types) |Param| {
+            const Given = switch (@typeInfo(Param orelse continue)) {
+                .optional => |o| o.child,
+                else => Param.?,
+            };
+            if (Given == *c.BakeLog) logs = true;
+            if (Given == *const c.TriMesh) read += 1;
+            const pointer = switch (@typeInfo(Given)) {
+                .pointer => |p| p,
+                else => continue,
+            };
+            if (pointer.size != .many) continue;
+            if (pointer.attrs.@"const") read += 1 else written += 1;
+        }
+        if (!logs and (written == 0 or written + read < 2)) continue;
+        calls += 1;
+        if (!@hasField(ArrayCall, name)) {
+            std.debug.print("{s} writes an array and is given another: add it to ArrayCall\n", .{name});
+            return error.CallNotHeld;
+        }
+    }
+    try std.testing.expectEqual(std.enums.values(ArrayCall).len, calls);
+}

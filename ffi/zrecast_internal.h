@@ -345,6 +345,33 @@ inline bool SpanStaysInField(const rcCompactHeightfield& chf, int x, int z,
   return true;
 }
 
+/// The bytes a caller's array takes. NULL or a count below 1 is no bytes.
+struct Extent {
+  Extent(const void* first, int64_t count, size_t size)
+      : from(reinterpret_cast<uintptr_t>(first)),
+        bytes(first == nullptr || count < 1
+                  ? 0
+                  : static_cast<size_t>(count) * size) {}
+  uintptr_t from;
+  size_t bytes;
+};
+
+/// Whether each of the first `written` arrays shares no byte with another. An
+/// input is checked and then used, so an output over it would change it in
+/// between: an index held to its array would be one past it.
+template <int kCount>
+bool Apart(int written, const Extent (&arrays)[kCount]) {
+  for (int i = 0; i < written; ++i) {
+    const Extent& a = arrays[i];
+    for (int j = i + 1; j < kCount; ++j) {
+      const Extent& b = arrays[j];
+      if (a.bytes == 0 || b.bytes == 0) continue;
+      if (a.from < b.from + b.bytes && b.from < a.from + a.bytes) return false;
+    }
+  }
+  return true;
+}
+
 /// Largest vertex or triangle count a mesh crossing this boundary may carry.
 ///
 /// Not a Recast limit: it guards the index arithmetic on both sides, here and

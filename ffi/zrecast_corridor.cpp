@@ -56,6 +56,10 @@ ZrcResult CheckMergeArgs(const ZrcPolyRef* path, int32_t path_count,
   }
   if (max_path > 0 && path == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   if (visited_count > 0 && visited == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!zrc::Apart(1, {{path, max_path, sizeof(ZrcPolyRef)},
+                      {visited, visited_count, sizeof(ZrcPolyRef)}})) {
+    return ZRC_ERR_INVALID_ARGUMENT;
+  }
   return ZRC_OK;
 }
 
