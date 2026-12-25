@@ -1230,7 +1230,7 @@ ZRC_API ZrcResult zrcPolyMeshCreate(ZrcPolyMesh** out);
 /// Builds polygons from `contours`, up to `verts_per_poly` corners each.
 ///
 /// [Limit: 3 <= verts_per_poly <= ZRC_VERTS_PER_POLYGON] ZRC_ERR_ALREADY_BUILT
-/// when `mesh` already holds polygons.
+/// when `mesh` already holds polygons. After a failure it holds none.
 ZRC_API ZrcResult zrcPolyMeshBuild(const ZrcBuildContext* context,
                                    const ZrcContourSet* contours,
                                    int32_t verts_per_poly, ZrcPolyMesh* mesh);
@@ -1242,9 +1242,11 @@ ZRC_API ZrcResult zrcPolyMeshBuild(const ZrcBuildContext* context,
 /// [Limit: sample_dist 0, for no sampling, or >= 0.9 cells]
 ///
 /// A mesh with no polygons leaves the detail half empty and succeeds, which is
-/// upstream's own behaviour. ZRC_ERR_ALREADY_BUILT when the detail half is already filled, and
-/// ZRC_ERR_INVALID_ARGUMENT for a mesh with a vertex past `field`, which is
-/// the field its contours were traced from.
+/// upstream's own behaviour. ZRC_ERR_ALREADY_BUILT when the detail half is
+/// already filled, ZRC_ERR_INVALID_ARGUMENT for a mesh with a vertex past
+/// `field`, which is the field its contours were traced from, and
+/// ZRC_ERR_BAKE_FAILED where the field has no ground at a polygon. After a
+/// failure the detail half is empty.
 ZRC_API ZrcResult zrcPolyMeshBuildDetail(const ZrcBuildContext* context,
                                          ZrcPolyMesh* mesh,
                                          const ZrcCompactHeightfield* field,
@@ -1285,8 +1287,7 @@ ZRC_API ZrcResult zrcPolyMeshCopy(const ZrcBuildContext* context,
 /// must match it — merging meshes baked for two different agents produces one
 /// mesh that describes neither.
 ///
-/// A failure partway through can leave `out` holding a merged polygon half and
-/// no detail half. It is not reusable after that; destroy it and start again.
+/// After a failure both halves of `out` are empty.
 ZRC_API ZrcResult zrcPolyMeshMerge(const ZrcBuildContext* context,
                                    const ZrcPolyMesh* const* meshes,
                                    int32_t count, ZrcPolyMesh* out);
@@ -4529,7 +4530,8 @@ ZRC_API void zrcPathCorridorDestroy(ZrcPathCorridor* corridor);
 ///
 /// This or zrcPathCorridorFixStart comes first: until one has put the corridor
 /// somewhere, every call that moves it, improves it or looks along it is
-/// ZRC_ERR_INVALID_ARGUMENT, whatever path zrcPathCorridorSetCorridor gave it.
+/// ZRC_ERR_INVALID_ARGUMENT, whatever path zrcPathCorridorSetCorridor gave it,
+/// and zrcPathCorridorMoveOverOffmeshConnection moves nothing.
 ZRC_API ZrcResult zrcPathCorridorReset(ZrcPathCorridor* corridor,
                                        ZrcPolyRef poly, const float* position);
 

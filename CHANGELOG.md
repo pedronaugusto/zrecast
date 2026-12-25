@@ -29,11 +29,15 @@ From the ground:
 - `polyMeshBuildDetail` read outside the field when the mesh reached past it,
   and read and wrote before two arrays when the field had no ground at a
   polygon. It refuses both, as `error.InvalidArgument` and `error.BakeFailed`.
-  A sample distance above 0 and below 0.9 cells is `error.InvalidArgument`, as
-  it was for a bake: it asked for samples without number, until memory ended.
+  After a failure the mesh has no detail, and can be given one. A sample
+  distance above 0 and below 0.9 cells is `error.InvalidArgument`, as it was
+  for a bake: it asked for samples without number, until memory ended.
 - `CompactHeightfield.setSpans` refuses a connection to a span the neighbour
   cell does not have, a region the field does not have, and a region in the
   field's border. Each sent a later stage reading outside the field.
+- A region with many holes could need more room than the array that joins them
+  to its outline had, two places short for each hole joined. This is from
+  reading the source; no level was seen to write past it.
 - `markWalkableTriangles` and `clearUnwalkableTriangles` read outside the
   vertices when their areas lay over the mesh's triangles, and so could a bake
   whose log did: an index was changed after it was checked. No call takes an
@@ -85,7 +89,10 @@ From positions and sizes:
   where its far side overflowed an `int` and it could mark nothing.
 - A `PathCorridor` that was never put anywhere, by `reset` or `fixStart`, was
   moved and looked along from memory nobody had written, with a path from
-  `setCorridor` or without. Those calls are `error.InvalidArgument` on it.
+  `setCorridor` or without. `findCorners`, `optimizeVisibility`,
+  `optimizeTopology`, `trimInvalid`, `movePosition` and `moveTargetPosition`
+  are `error.InvalidArgument` on it, and `moveOverOffMeshConnection` moves
+  nothing.
 
 ### Breaking
 
@@ -464,8 +471,10 @@ From positions and sizes:
 - `HeightfieldLayerSet.init` refuses a field with more than 63 floors over one
   another in a cell, as it says, with `error.BakeFailed`. It left the rest out
   of the test that keeps them in different layers.
-- Removing a vertex whose polygons leave an outline of two corners no longer
-  reads past it. No traced contour was seen to do so.
+- Removing a vertex whose polygons leave an outline of one or two corners no
+  longer reads past it. No traced contour was seen to do so.
+- `polyMeshBuild`, `polyMeshCopy` and `polyMeshMerge` that fail leave the mesh
+  empty, not half filled.
 - An area volume that reaches far past the field marks what it covers. Its far
   side overflowed an `int`, and it marked nothing.
 - A tile that could not number its own contents is `error.InvalidArgument`: one

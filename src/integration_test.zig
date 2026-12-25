@@ -10642,6 +10642,70 @@ test "a detail mesh is not built where the field has no ground" {
     const other = try zrecast.CompactHeightfield.init(null, 2, 1, bare, &failure);
     defer other.deinit();
     try expectRefusal(error.BakeFailed, &failure, zrecast.polyMeshBuildDetail(null, mesh, other, 1, 1, &failure));
+    // The mesh is as it was, and can be given the detail of its own field.
+    try std.testing.expectEqual(0, (try mesh.info(&failure)).detail_mesh_count);
+    try zrecast.polyMeshBuildDetail(null, mesh, field, 1, 1, &failure);
+    try std.testing.expect((try mesh.info(&failure)).detail_mesh_count > 0);
+}
+
+test "a mesh stage that fails leaves its half as empty as it was" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    const ground = try dumpField(12);
+    defer ground.deinit();
+    const field = try zrecast.CompactHeightfield.init(null, 2, 1, ground, &failure);
+    defer field.deinit();
+    try field.buildRegions(null, .monotone, 0, 0, 0, &failure);
+    const contours = try zrecast.ContourSet.init(null, field, 1.3, 12, .{}, &failure);
+    defer contours.deinit();
+    const built = try zrecast.PolyMesh.initEmpty(&failure);
+    defer built.deinit();
+    const other = try zrecast.PolyMesh.initEmpty(&failure);
+    defer other.deinit();
+
+    // Not the detail's own stage: a vector of upstream's that is refused is
+    // written through all the same (docs/design.md, `rcVectorBase`).
+    const Stage = enum { build, copy, merge };
+    for ([_]Stage{ .build, .copy, .merge }) |stage| {
+        errdefer std.debug.print("{t}\n", .{stage});
+        const mesh = switch (stage) {
+            .build => built,
+            .copy => other,
+            .merge => try zrecast.PolyMesh.initEmpty(&failure),
+        };
+        defer if (stage == .merge) mesh.deinit();
+        // Each allocation in turn is refused, on the one mesh.
+        var refused: usize = 0;
+        while (true) : (refused += 1) {
+            var failing: std.testing.FailingAllocator = .init(gpa, .{ .fail_index = refused });
+            zrecast.setAllocator(failing.allocator());
+            const result = switch (stage) {
+                .build => zrecast.polyMeshBuild(null, contours, 6, mesh, &failure),
+                .copy => zrecast.polyMeshCopy(null, built, mesh, &failure),
+                .merge => zrecast.polyMeshMerge(null, &.{built}, mesh, &failure),
+            };
+            zrecast.setAllocator(gpa);
+            const info = try mesh.info(&failure);
+            if (!failing.has_induced_failure) {
+                try result;
+                try std.testing.expect(info.poly_count > 0);
+                break;
+            }
+            errdefer std.debug.print("allocation {d} refused\n", .{refused});
+            if (result) |_| return error.TestUnexpectedResult else |refusal| try std.testing.expect(refusal == error.OutOfMemory or refusal == error.BakeFailed);
+            failure.reset();
+            try std.testing.expectEqual(0, info.poly_count);
+            try std.testing.expectEqual(0, info.detail_mesh_count);
+            try std.testing.expectEqual(0, info.detail_vert_count);
+        }
+        try std.testing.expect(refused >= 3);
+        if (stage == .build) {
+            try zrecast.polyMeshBuildDetail(null, built, field, 1, 1, &failure);
+            try built.setAgentDims(2, 0.6, 0.9, &failure);
+        }
+    }
 }
 
 test "a corridor that was put nowhere is not moved or looked along" {

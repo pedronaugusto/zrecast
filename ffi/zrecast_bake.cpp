@@ -25,6 +25,8 @@ namespace {
 /// and one the bake refuses is passed over here.
 bool LogIsApart(const ZrcBakeLog& log, const ZrcTriMesh& mesh,
                 const ZrcAreaAuthoring* authoring) {
+  // More than an object can be is no buffer's size, and would wrap below.
+  if (log.capacity > SIZE_MAX / 2) return false;
   const zrc::Extent buffer(log.buffer, 1, log.capacity);
   if (!zrc::Apart(1, {buffer,
                       {mesh.verts, mesh.vert_count, 3 * sizeof(float)},

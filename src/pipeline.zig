@@ -750,7 +750,8 @@ pub const ContourSet = struct {
 /// Builds polygons from `contours` into `mesh`, up to `verts_per_poly`
 /// corners each. [Limit: 3 <= verts_per_poly <= c.verts_per_polygon]
 /// Refused when `mesh` already holds polygons, per zrecast.h's rule that no
-/// stage here overwrites a container that already holds a result.
+/// stage here overwrites a container that already holds a result. After a
+/// failure it holds none.
 pub fn polyMeshBuild(
     context: ?*const BuildContext,
     contours: ContourSet,
@@ -768,10 +769,11 @@ pub fn polyMeshBuild(
 }
 
 /// Builds the detail half of `mesh` from its polygons and the surface in
-/// `field`. `sample_dist` and `sample_max_error` are in world units, the first
-/// 0 for no sampling or at least 0.9 cells. A mesh with no polygons leaves the
-/// detail half empty and succeeds — upstream's own behaviour. Refused when the
-/// detail half is already filled, and when the mesh reaches past `field`.
+/// `field`, sampled every `sample_dist` world units: 0 for not at all, or at
+/// least 0.9 cells. A mesh with no polygons succeeds with no detail. Refused
+/// for a detail half already filled or a mesh that reaches past `field`, and
+/// `BakeFailed` where the field has no ground at a polygon. After a failure
+/// the detail half is empty.
 pub fn polyMeshBuildDetail(
     context: ?*const BuildContext,
     mesh: PolyMesh,
@@ -801,8 +803,7 @@ pub fn polyMeshCopy(context: ?*const BuildContext, src: PolyMesh, dst: PolyMesh,
 /// Merges `meshes` into `out`, which must be empty in both halves. Both
 /// halves must be present in every input or absent from every input, and
 /// every input must carry agent dimensions and `verts_per_poly` matching the
-/// first's. A failure partway can leave `out` with a polygon half and no
-/// detail half: destroy it rather than reuse it.
+/// first's. After a failure both halves of `out` are empty.
 /// See docs/design.md, Known upstream behaviour: `rcMergePolyMeshes`.
 pub fn polyMeshMerge(
     context: ?*const BuildContext,

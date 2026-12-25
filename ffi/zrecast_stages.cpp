@@ -44,6 +44,21 @@ bool DetailHalfFilled(const rcPolyMeshDetail& detail) {
          detail.tris != nullptr;
 }
 
+/// Frees what a stage that failed left in a half that was empty before it.
+/// Upstream sets counts and allocates before it can fail, so the rest is
+/// memory nobody wrote. Each destructor frees the arrays and nothing else.
+void Empty(rcPolyMesh* poly) {
+  poly->~rcPolyMesh();
+  new (poly) rcPolyMesh();
+}
+
+void Empty(rcPolyMeshDetail* detail) {
+  rcFree(detail->meshes);
+  rcFree(detail->verts);
+  rcFree(detail->tris);
+  new (detail) rcPolyMeshDetail();
+}
+
 }  // namespace
 
 extern "C" {
@@ -441,6 +456,7 @@ ZrcResult zrcPolyMeshBuild(const ZrcBuildContext* context,
   // polygon count too large to index (RecastMesh.cpp:1014-1097);
   // zrecast_bake.cpp maps every one of them to ZRC_ERR_BAKE_FAILED
   // (zrecast_bake.cpp:648-651), and this follows the same mapping.
+  if (!ok) Empty(mesh->poly);
   return ok ? ZRC_OK : ZRC_ERR_BAKE_FAILED;
 }
 
@@ -495,6 +511,7 @@ ZrcResult zrcPolyMeshBuildDetail(const ZrcBuildContext* context,
   // (RecastMeshDetail.cpp:1178-1179), leaving the detail half empty; every
   // false path otherwise is zrecast_bake.cpp's ZRC_ERR_BAKE_FAILED mapping
   // (zrecast_bake.cpp:659-664).
+  if (!ok) Empty(mesh->detail);
   return ok ? ZRC_OK : ZRC_ERR_BAKE_FAILED;
 }
 
@@ -508,7 +525,10 @@ ZrcResult zrcPolyMeshCopy(const ZrcBuildContext* context,
   const bool ok = rcCopyPolyMesh(&ctx, *src->poly, *dst->poly);
   // Every one of rcCopyPolyMesh's false paths is one of its five allocations
   // failing (RecastMesh.cpp:1508-1546); nothing else can make it fail.
-  if (!ok) return ZRC_ERR_OUT_OF_MEMORY;
+  if (!ok) {
+    Empty(dst->poly);
+    return ZRC_ERR_OUT_OF_MEMORY;
+  }
 
   // Upstream carries no agent dimensions; the header says they travel with
   // the polygons.
@@ -580,13 +600,19 @@ ZrcResult zrcPolyMeshMerge(const ZrcBuildContext* context,
     // Every false path of rcMergePolyMeshes and the adjacency build it calls
     // (buildMeshAdjacency, RecastMesh.cpp:42) is an allocation failure
     // (RecastMesh.cpp:1336-1397).
-    if (!ok) return ZRC_ERR_OUT_OF_MEMORY;
+    if (!ok) {
+      Empty(out->poly);
+      return ZRC_ERR_OUT_OF_MEMORY;
+    }
   }
 
   if (merge_detail) {
     zrc::TempBuffer scratch(static_cast<size_t>(count) *
                           sizeof(rcPolyMeshDetail*));
-    if (scratch.get() == nullptr) return ZRC_ERR_OUT_OF_MEMORY;
+    if (scratch.get() == nullptr) {
+      Empty(out->poly);
+      return ZRC_ERR_OUT_OF_MEMORY;
+    }
     rcPolyMeshDetail** detail_ptrs =
         static_cast<rcPolyMeshDetail**>(scratch.get());
     for (int32_t i = 0; i < count; ++i) detail_ptrs[i] = meshes[i]->detail;
@@ -597,7 +623,11 @@ ZrcResult zrcPolyMeshMerge(const ZrcBuildContext* context,
         rcMergePolyMeshDetails(&ctx, detail_ptrs, count, *out->detail);
     // Every false path is one of its three allocations failing
     // (RecastMeshDetail.cpp:1408-1428).
-    if (!ok) return ZRC_ERR_OUT_OF_MEMORY;
+    if (!ok) {
+      Empty(out->poly);
+      Empty(out->detail);
+      return ZRC_ERR_OUT_OF_MEMORY;
+    }
   }
 
   out->walkable_height = meshes[0]->walkable_height;
