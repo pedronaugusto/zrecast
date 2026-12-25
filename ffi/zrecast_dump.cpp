@@ -1,18 +1,14 @@
 //===----------------------------------------------------------------------===//
 // zrecast — RecastDump: a build written to a host's bytes, and read back.
 //
-// Upstream's four dump and two read functions take a duFileIO, four hooks and
-// no file; HostFileIO wears that interface over the POD the C ABI carries.
-// Every case upstream diagnoses by printing to stdout is refused here first,
-// but an allocation refused while it reads: its line about that one is all it
-// can print from this package.
+// Upstream's functions take a duFileIO, four hooks and no file; HostFileIO
+// wears that interface over the POD the C ABI carries. What upstream would
+// print about is refused here first, but for an allocation it is refused.
 //
-// The two read entry points build their container rather than filling a
-// caller's, so a failed read destroys it rather than handing back something
-// partly filled. Upstream allocates by the counts a stream names and ignores a
-// read that failed, so it never sees the host's stream: the bytes are gathered
-// first, as far as each count asks and no further than they arrive, and it
-// reads those. What it read is then held to what the later stages index by.
+// Upstream allocates by the counts a stream names and ignores a read that
+// failed, so it never sees the host's stream: the bytes are gathered first, as
+// far as each count asks and no further than they arrive, and it reads those.
+// What it read is then held to what the later stages index by.
 // See docs/design.md, Known upstream behaviour: duReadContourSet.
 //===----------------------------------------------------------------------===//
 

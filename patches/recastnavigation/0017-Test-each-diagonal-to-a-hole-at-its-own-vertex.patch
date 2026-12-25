@@ -7,14 +7,17 @@ mergeHoles joins a hole to the outline by the shortest diagonal that crosses
 nothing. It leaves out of the test the edges at the outline's end of the
 diagonal, and named that vertex by the hole's number, diags[i], instead of the
 diagonal's, diags[j]. Edges at another vertex were left out, so a diagonal that
-crosses one of them was taken; and for a hole past the number of diagonals the
-vertex was a value nobody had written, so the outline was not the same twice.
+crosses one of them was taken. For a hole past the number of diagonals the
+vertex is a value nobody has written (from reading the source; no field was
+found whose outline changes with it).
 
-The test now names the diagonal's own vertex.
+The test now names the diagonal's own vertex. The array of diagonals had no
+room for the two vertices each hole joined adds to the outline; it has now
+(from reading the source as well).
 
-Evidence: zrecast's src/integration_test.zig, "an outline joined to its holes
-does not cross itself, whatever memory held"; without this patch it fails
-(measured, 2026-12-25).
+Evidence: zrecast's src/integration_test.zig, "an outline joined to its walls
+does not cross itself"; without this patch it does (measured, 2026-12-25), as
+do 7 of 18000 fields of random walls, and none with it.
 ---
  Recast/Source/RecastContour.cpp | 5 +++--
  1 file changed, 3 insertions(+), 2 deletions(-)

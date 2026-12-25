@@ -10415,7 +10415,7 @@ fn crossesItself(outline: []const zrecast.ContourVertex) bool {
     return false;
 }
 
-test "an outline joined to its holes does not cross itself, whatever memory held" {
+test "every hole of one region is joined to its outline, whatever memory held" {
     const gpa = std.testing.allocator;
     var prng = std.Random.DefaultPrng.init(17);
     // Few holes on many fields, and as many as there is room for on a few.
@@ -10431,6 +10431,61 @@ test "an outline joined to its holes does not cross itself, whatever memory held
             try std.testing.expectEqualSlices(zrecast.ContourVertex, outline, again);
             // Four corners and four a hole, and both ends of each diagonal again.
             try std.testing.expectEqual(4 + 6 * gone.len, outline.len);
+            try std.testing.expect(!crossesItself(outline));
+        }
+    }
+}
+
+/// A square of ground with up to `count` walls one cell thick on it, apart
+/// from one another, at places `seed` gives.
+fn walled(side: i32, count: usize, seed: u64) !zrecast.CompactHeightfield {
+    var failure: zrecast.Failure = .{};
+    var prng = std.Random.DefaultPrng.init(seed);
+    const random = prng.random();
+    var gone: [64][64]bool = @splat(@splat(false));
+    walls: for (0..count) |_| {
+        const long = random.intRangeAtMost(i32, 2, @divTrunc(side * 2, 3));
+        const along = random.boolean();
+        const w: i32 = if (along) long else 1;
+        const h: i32 = if (along) 1 else long;
+        const x0: usize = @intCast(random.intRangeAtMost(i32, 1, side - 1 - w));
+        const z0: usize = @intCast(random.intRangeAtMost(i32, 1, side - 1 - h));
+        const x1 = x0 + @as(usize, @intCast(w));
+        const z1 = z0 + @as(usize, @intCast(h));
+        for (gone[z0 - 1 .. z1 + 1]) |row| for (row[x0 - 1 .. x1 + 1]) |taken| if (taken) continue :walls;
+        for (gone[z0..z1]) |*row| @memset(row[x0..x1], true);
+    }
+    const extent = @as(f32, @floatFromInt(side)) * 0.3;
+    const field = try zrecast.Heightfield.init(null, side, side, .{ 0, 0, 0 }, .{ extent, 8, extent }, 0.3, 0.2, &failure);
+    defer field.deinit();
+    for (0..@intCast(side)) |z| for (0..@intCast(side)) |x| {
+        if (!gone[z][x]) try field.addSpan(null, @intCast(x), @intCast(z), 0, 2, zrecast.area_walkable, 1, &failure);
+    };
+    const compact = try zrecast.CompactHeightfield.init(null, 2, 1, field, &failure);
+    errdefer compact.deinit();
+    try compact.buildRegions(null, .layers, 0, 0, 0, &failure);
+    return compact;
+}
+
+test "an outline joined to its walls does not cross itself" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    // Two of the few fields, of thousands searched, whose outline crossed when
+    // the test left out the edges at another corner than the diagonal's.
+    for ([_]struct { walls: usize, seed: u64 }{ .{ .walls = 80, .seed = 245 }, .{ .walls = 20, .seed = 635 } }) |place| {
+        const compact = try walled(40, place.walls, place.seed);
+        defer compact.deinit();
+        const contours = try zrecast.ContourSet.init(null, compact, 1.3, 12, .{}, &failure);
+        defer contours.deinit();
+        for (0..@intCast((try contours.info(&failure)).contour_count)) |i| {
+            const contour = try contours.at(@intCast(i), &failure);
+            // A hole that was joined is left with no corners.
+            if (contour.vert_count == 0) continue;
+            const outline = try gpa.alloc(zrecast.ContourVertex, @intCast(contour.vert_count));
+            defer gpa.free(outline);
+            try contours.verts(@intCast(i), 0, outline, &failure);
             try std.testing.expect(!crossesItself(outline));
         }
     }

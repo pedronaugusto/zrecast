@@ -539,13 +539,11 @@ pub const CompactHeightfield = struct {
         try err.check(failure, .compact_heightfield_spans, c.zrcCompactHeightfieldSpans(self.handle, first_i, count, ptr));
     }
 
-    /// Writes `spans_in` back, starting at `first`. Every packed field is
-    /// checked against the width upstream gives it: a value that does not
-    /// fit is silently truncated on the way into the bitfield and reads
-    /// back as a different span otherwise. Every direction of `con` must be
-    /// `not_connected` or a span its neighbour cell has, and `reg` a region
-    /// the field has, or 0, and in the border one of the border's own;
-    /// nothing is written on a refusal.
+    /// Writes `spans_in` back, starting at `first`, or nothing on a refusal.
+    /// Every packed field must fit the width upstream gives it, which would
+    /// cut it silently. Every direction of `con` must be `not_connected` or a
+    /// span its neighbour cell has, and `reg` a region the field has, or 0,
+    /// and in the border one of the border's own.
     pub fn setSpans(self: CompactHeightfield, first: u32, spans_in: []const CompactSpan, failure: *err.Failure) err.Error!void {
         const first_i = aegis.int.cast(i32, first) catch return err.refuse(failure, .compact_heightfield_set_spans, error.InvalidArgument);
         const count = aegis.int.cast(i32, spans_in.len) catch return err.refuse(failure, .compact_heightfield_set_spans, error.InvalidArgument);
@@ -772,8 +770,8 @@ pub fn polyMeshBuild(
 /// Builds the detail half of `mesh` from its polygons and the surface in
 /// `field`. `sample_dist` and `sample_max_error` are in world units, the first
 /// 0 for no sampling or at least 0.9 cells. A mesh with no polygons leaves the
-/// detail half empty and succeeds — upstream's own behaviour. Refused when the detail half is already filled, and when the
-/// mesh reaches past `field`.
+/// detail half empty and succeeds — upstream's own behaviour. Refused when the
+/// detail half is already filled, and when the mesh reaches past `field`.
 pub fn polyMeshBuildDetail(
     context: ?*const BuildContext,
     mesh: PolyMesh,

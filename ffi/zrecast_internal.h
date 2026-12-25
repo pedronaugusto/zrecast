@@ -702,12 +702,8 @@ class HostDebugDraw : public duDebugDraw {
   ZrcDebugDraw hooks_;
 };
 
-/// A caller's ZrcFileIO, wearing the byte interface RecastDump.h takes.
-///
-/// All four hooks are required and checked at the entry point, for the same
-/// reason the compressor's three are: a stream that could answer `isWriting`
-/// and not `write` would fail halfway through a dump with half a file on
-/// disk.
+/// A caller's ZrcFileIO, all four hooks of it, wearing the byte interface
+/// RecastDump.h takes.
 ///
 /// Upstream ignores what a transfer answers, so the first false is kept here:
 /// no hook is called after it, and `failed` is what the entry point returns

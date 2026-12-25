@@ -446,9 +446,8 @@ From positions and sizes:
   polygons now** where it has such holes: bake it again rather than expect the
   same bytes.
 - An outline is joined to its holes by a line that crosses nothing. The test
-  left out the wrong edges, and past some number of holes named them by memory
-  nobody had written, so a region with several holes could be given an outline
-  that crosses itself, and not the same one twice.
+  left out the wrong edges, so now and then a region with several holes was
+  given an outline that crosses itself.
 - A mesh with more edges than sixteen bits number knows every polygon's
   neighbours. Polygons past that were left without some, so no path crossed
   there.
