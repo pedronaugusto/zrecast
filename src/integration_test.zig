@@ -10586,6 +10586,31 @@ test "a detail mesh is not built where the field has no ground" {
     try expectRefusal(error.BakeFailed, &failure, zrecast.polyMeshBuildDetail(null, mesh, other, 1, 1, &failure));
 }
 
+test "a corridor that was put nowhere is not moved or looked along" {
+    var failure: zrecast.Failure = .{};
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    const world = try World.init();
+    defer world.deinit();
+    const near = try world.query.findNearestPoly(fixture.start, search_extents, world.filter, &failure);
+    const corridor = try zrecast.PathCorridor.init(64, &failure);
+    defer corridor.deinit();
+    for ([_]bool{ false, true }) |has_path| {
+        if (has_path) try corridor.setCorridor(near.point, &.{near.ref.?}, &failure);
+        const bad = error.InvalidArgument;
+        const f = &failure;
+        var corners: [4]zrecast.CrowdCorner = undefined;
+        try expectRefusal(bad, f, corridor.findCorners(world.query, world.filter, &corners, f));
+        try expectRefusal(bad, f, corridor.optimizeVisibility(near.point, 10, world.query, world.filter, f));
+        try expectRefusal(bad, f, corridor.optimizeTopology(world.query, world.filter, f));
+        try expectRefusal(bad, f, corridor.movePosition(near.point, world.query, world.filter, f));
+        try expectRefusal(bad, f, corridor.moveTargetPosition(near.point, world.query, world.filter, f));
+        try std.testing.expectEqual([3]f32{ 0, 0, 0 }, (try corridor.info(f)).position);
+    }
+    try corridor.reset(near.ref.?, near.point, &failure);
+    try std.testing.expect(try corridor.movePosition(near.point, world.query, world.filter, &failure));
+}
+
 test "a detail mesh is not built from a field smaller than the mesh" {
     var failure: zrecast.Failure = .{};
     zrecast.setAllocator(std.testing.allocator);

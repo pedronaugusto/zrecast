@@ -1175,6 +1175,9 @@ struct ZrcAvoidanceDebug {
 struct ZrcPathCorridor {
   dtPathCorridor* impl;
   int32_t max_path;
+  /// Whether it was put anywhere. dtPathCorridor's constructor leaves its
+  /// position and its first polygon unwritten.
+  bool placed;
 };
 
 struct ZrcLocalBoundary {

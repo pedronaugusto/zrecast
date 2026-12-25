@@ -4524,6 +4524,10 @@ ZRC_API void zrcPathCorridorDestroy(ZrcPathCorridor* corridor);
 /// The corridor then holds that one polygon with the target equal to the
 /// position. `poly` may be 0, which is how a corridor for an agent that is not
 /// on the navmesh is spelled.
+///
+/// This or zrcPathCorridorFixStart comes first: until one has put the corridor
+/// somewhere, every call that moves it, improves it or looks along it is
+/// ZRC_ERR_INVALID_ARGUMENT, whatever path zrcPathCorridorSetCorridor gave it.
 ZRC_API ZrcResult zrcPathCorridorReset(ZrcPathCorridor* corridor,
                                        ZrcPolyRef poly, const float* position);
 

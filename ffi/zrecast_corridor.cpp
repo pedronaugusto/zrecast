@@ -29,6 +29,15 @@ ZrcResult CheckNotSlicing(const ZrcNavMeshQuery* query) {
   return query->slicing ? ZRC_ERR_SEARCH_IN_PROGRESS : ZRC_OK;
 }
 
+/// Whether a corridor holds a path and a position on it. Upstream asserts the
+/// path alone, and reads m_path[0], m_path[m_npath-1] and m_pos, which are
+/// unwritten memory in one that was never reset (DetourPathCorridor.cpp:256,
+/// 442, 480).
+bool HasPath(const ZrcPathCorridor* corridor) {
+  return corridor != nullptr && corridor->impl != nullptr && corridor->placed &&
+         corridor->impl->getPathCount() > 0;
+}
+
 //===----------------------------------------------------------------------===//
 // Corridor-splicing argument checks
 //===----------------------------------------------------------------------===//
@@ -104,6 +113,7 @@ ZrcResult zrcPathCorridorCreate(int32_t max_path, ZrcPathCorridor** out) {
     return ZRC_ERR_OUT_OF_MEMORY;
   }
   handle->max_path = max_path;
+  handle->placed = false;
   *out = handle;
   return ZRC_OK;
 }
@@ -121,6 +131,7 @@ ZrcResult zrcPathCorridorReset(ZrcPathCorridor* corridor, ZrcPolyRef poly,
   }
   if (!zrc::IsPosition(position)) return ZRC_ERR_INVALID_ARGUMENT;
   corridor->impl->reset(poly, position);
+  corridor->placed = true;
   return ZRC_OK;
 }
 
@@ -146,9 +157,7 @@ ZrcResult zrcPathCorridorFindCorners(ZrcPathCorridor* corridor,
                                      int32_t* out_count) {
   if (out_count == nullptr) return ZRC_ERR_INVALID_ARGUMENT;
   *out_count = 0;
-  if (corridor == nullptr || corridor->impl == nullptr) {
-    return ZRC_ERR_INVALID_ARGUMENT;
-  }
+  if (!HasPath(corridor)) return ZRC_ERR_INVALID_ARGUMENT;
   // Bounded above as well as below, for the reason every capacity in this
   // package is: the three scratch buffers below multiply it by a struct size,
   // and on a target whose size_t is 32 bits a large enough count wraps that
@@ -200,9 +209,7 @@ ZrcResult zrcPathCorridorOptimizeVisibility(ZrcPathCorridor* corridor,
                                             const float* next, float range,
                                             ZrcNavMeshQuery* query,
                                             const ZrcQueryFilter* filter) {
-  if (corridor == nullptr || corridor->impl == nullptr) {
-    return ZRC_ERR_INVALID_ARGUMENT;
-  }
+  if (!HasPath(corridor)) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsPosition(next)) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsPositiveFinite(range)) return ZRC_ERR_INVALID_ARGUMENT;
 
@@ -220,9 +227,7 @@ ZrcResult zrcPathCorridorOptimizeTopology(ZrcPathCorridor* corridor,
                                           const ZrcQueryFilter* filter,
                                           ZrcBool* out_optimized) {
   if (out_optimized != nullptr) *out_optimized = ZRC_FALSE;
-  if (corridor == nullptr || corridor->impl == nullptr) {
-    return ZRC_ERR_INVALID_ARGUMENT;
-  }
+  if (!HasPath(corridor)) return ZRC_ERR_INVALID_ARGUMENT;
 
   const ZrcResult slicing_ok = CheckNotSlicing(query);
   if (slicing_ok != ZRC_OK) return slicing_ok;
@@ -259,6 +264,7 @@ ZrcResult zrcPathCorridorMoveOverOffmeshConnection(
   out_refs[1] = 0;
   out_start[0] = out_start[1] = out_start[2] = 0.f;
   out_end[0] = out_end[1] = out_end[2] = 0.f;
+  if (!HasPath(corridor)) return ZRC_OK;
 
   const bool moved = corridor->impl->moveOverOffmeshConnection(
       offmesh_poly, out_refs, out_start, out_end, query->impl);
@@ -277,6 +283,7 @@ ZrcResult zrcPathCorridorFixStart(ZrcPathCorridor* corridor,
   if (!zrc::IsPosition(safe_position)) return ZRC_ERR_INVALID_ARGUMENT;
 
   const bool fixed = corridor->impl->fixPathStart(safe_poly, safe_position);
+  corridor->placed = true;
   if (out_fixed != nullptr) *out_fixed = fixed ? ZRC_TRUE : ZRC_FALSE;
   return ZRC_OK;
 }
@@ -288,9 +295,7 @@ ZrcResult zrcPathCorridorTrimInvalid(ZrcPathCorridor* corridor,
                                      const ZrcQueryFilter* filter,
                                      ZrcBool* out_trimmed) {
   if (out_trimmed != nullptr) *out_trimmed = ZRC_FALSE;
-  if (corridor == nullptr || corridor->impl == nullptr) {
-    return ZRC_ERR_INVALID_ARGUMENT;
-  }
+  if (!HasPath(corridor)) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsPosition(safe_position)) return ZRC_ERR_INVALID_ARGUMENT;
 
   const ZrcResult slicing_ok = CheckNotSlicing(query);
@@ -330,9 +335,7 @@ ZrcResult zrcPathCorridorMovePosition(ZrcPathCorridor* corridor,
                                       const ZrcQueryFilter* filter,
                                       ZrcBool* out_moved) {
   if (out_moved != nullptr) *out_moved = ZRC_FALSE;
-  if (corridor == nullptr || corridor->impl == nullptr) {
-    return ZRC_ERR_INVALID_ARGUMENT;
-  }
+  if (!HasPath(corridor)) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsPosition(position)) return ZRC_ERR_INVALID_ARGUMENT;
 
   const ZrcResult slicing_ok = CheckNotSlicing(query);
@@ -351,13 +354,7 @@ ZrcResult zrcPathCorridorMoveTargetPosition(ZrcPathCorridor* corridor,
                                             const ZrcQueryFilter* filter,
                                             ZrcBool* out_moved) {
   if (out_moved != nullptr) *out_moved = ZRC_FALSE;
-  if (corridor == nullptr || corridor->impl == nullptr) {
-    return ZRC_ERR_INVALID_ARGUMENT;
-  }
-  // moveTargetPosition reads m_path[m_npath-1] with no guard
-  // (DetourPathCorridor.cpp:487); an empty corridor makes that an
-  // out-of-bounds read.
-  if (corridor->impl->getPathCount() == 0) return ZRC_ERR_INVALID_ARGUMENT;
+  if (!HasPath(corridor)) return ZRC_ERR_INVALID_ARGUMENT;
   if (!zrc::IsPosition(position)) return ZRC_ERR_INVALID_ARGUMENT;
 
   const ZrcResult slicing_ok = CheckNotSlicing(query);
@@ -378,8 +375,12 @@ ZrcResult zrcPathCorridorInfo(const ZrcPathCorridor* corridor,
     return ZRC_ERR_INVALID_ARGUMENT;
   }
   const dtPathCorridor& impl = *corridor->impl;
-  memcpy(out->position, impl.getPos(), sizeof(out->position));
-  memcpy(out->target, impl.getTarget(), sizeof(out->target));
+  if (corridor->placed) {
+    memcpy(out->position, impl.getPos(), sizeof(out->position));
+  }
+  if (impl.getPathCount() > 0) {
+    memcpy(out->target, impl.getTarget(), sizeof(out->target));
+  }
   out->first_poly = static_cast<ZrcPolyRef>(impl.getFirstPoly());
   out->last_poly = static_cast<ZrcPolyRef>(impl.getLastPoly());
   out->path_count = impl.getPathCount();
