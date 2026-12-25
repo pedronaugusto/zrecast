@@ -10,9 +10,11 @@ not express, so a port has the reason and not only the diff.
 
 ### Security
 
-0.1.1 and 0.1.0 could be made to read or write memory that was not theirs, or
-to stop, by the ground a host bakes and by the bytes of a tile cache layer. If
-either comes from outside, a map a player made or a downloaded level, update.
+0.1.1 and 0.1.0 could be made to read or write memory that was not theirs, to
+stop or never to return, by the ground a host bakes, by the bytes of a tile
+cache layer and by the positions and sizes it passes on. If any of them comes
+from outside, a map a player made, a downloaded level or a position a client
+sent, update.
 From the ground:
 - `PolyMesh.bake` and `PolyMesh.bakeTile` with the `monotone` or the `layers`
   partition, `CompactHeightfield.buildRegions` with either and
@@ -21,8 +23,14 @@ From the ground:
   has runs on every floor: several floors under one another, with steps between
   their cells or, for a bake, stripes of different areas, are enough. The
   default partition, `watershed`, has no such array.
-- `polyMeshBuildDetail` read outside the field when the mesh reached past it. It
-  refuses such a mesh, as `error.InvalidArgument`.
+- A bake with a `detail_sample_dist` of 0, which is documented to turn height
+  detail off, read before an array for every polygon and ended the process. The
+  detail is then the polygon's own corners.
+- `polyMeshBuildDetail` read outside the field when the mesh reached past it,
+  and read and wrote before two arrays when the field had no ground at a
+  polygon. It refuses both, as `error.InvalidArgument` and `error.BakeFailed`.
+  A sample distance above 0 and below 0.9 cells is `error.InvalidArgument`, as
+  it was for a bake: it asked for samples without number, until memory ended.
 - `CompactHeightfield.setSpans` refuses a connection to a span the neighbour
   cell does not have, a region the field does not have, and a region in the
   field's border. Each sent a later stage reading outside the field.
@@ -52,9 +60,22 @@ From a layer's bytes, through `TileCache.addTile`,
   as ground along a railing does, wrote past an array.
 - `TileCacheContourSet.init` answers `error.NotFound` for a layer whose
   regions were never built, or whose last `buildRegions` failed. It sized an
-  array for no regions and wrote past it. Drawing such a layer's regions is
-  refused the same way, and `TileCacheLayer.regions` answers for a layer that
-  has none.
+  array for no regions and wrote past it. `TileCacheLayer.regions` answers for
+  a layer that has none.
+
+From positions and sizes:
+- A finite position past 1e18 is `error.InvalidArgument` in every call that
+  takes one. The crowd, the corridor and the tile cache already refused it;
+  a query, the path queue, a geometry function, a triangle mesh or an area
+  volume let it through, and `NavMeshQuery.closestPointOnPoly` at 1e20
+  dereferenced null.
+- An obstacle or a `TileCache.queryTiles` box of any size is answered in time
+  bounded by the tiles the cache holds, not by the size of the box: a cylinder
+  of a million metres did not return. A large one also marks what it covers,
+  where its far side overflowed an `int` and it could mark nothing.
+- A `PathCorridor` that was never put anywhere, by `reset` or `fixStart`, was
+  moved and looked along from memory nobody had written, with a path from
+  `setCorridor` or without. Those calls are `error.InvalidArgument` on it.
 
 ### Breaking
 
@@ -214,8 +235,8 @@ From a layer's bytes, through `TileCache.addTile`,
   `ProximityGrid.deinit`, `ProximityGrid.handle`.
 - `Filter` and `defaultFilter` are gone. `QueryFilter.initDefault` makes the
   filter a query takes where `defaultFilter` was passed to one, and
-  `QueryFilterDesc` and `defaultFilterDesc` are the plain values. `c.QueryFilter`
-  is opaque: `Filter`,
+  `QueryFilterDesc` and `defaultFilterDesc` are the plain values.
+  `c.QueryFilter` is opaque: `Filter`,
   `Filter.area_cost`, `Filter.exclude_flags`, `Filter.include_flags`,
   `c.AbiLayout`, `c.AbiLayout.query_filter_align`,
   `c.AbiLayout.query_filter_offset_area_cost`,
@@ -317,8 +338,8 @@ From a layer's bytes, through `TileCache.addTile`,
   form and back, through `FileIo` — four hooks a host fills. No file is opened
   or named here, and the two reads create their container rather than filling a
   caller's. A hook that refuses fails the call, and a stream that ends early or
-  holds no dump is refused with nothing handed back. `logBuildTimes` sends a build's twenty-five phase timings to a build
-  context's log hook.
+  holds no dump is refused with nothing handed back. `logBuildTimes` sends a
+  build's twenty-five phase timings to a build context's log hook.
 - One upstream name is declared and defined nowhere:
   `duDebugDrawHeightfieldLayersRegions`. The coverage record gained a verdict
   for exactly that, rechecked against upstream's sources, so a release that
@@ -403,15 +424,23 @@ From a layer's bytes, through `TileCache.addTile`,
   survive running out of memory. Upstream asserted, wrote through null,
   destroyed agents it had never made, or reported success with a node pool
   that had no nodes, which the first search then wrote through.
-- An obstacle or a `TileCache.queryTiles` box of any size is answered in time
-  bounded by the tiles the cache holds, not by the size of the box: a cylinder
-  of a million metres did not return. A large one also marks what it covers,
-  where its far side overflowed an `int` and it could mark nothing.
-- A finite position past 1e18 is `error.InvalidArgument` in every call that
-  takes one. The crowd, the corridor and the tile cache already refused it;
-  a query, the path queue, a geometry function, a triangle mesh or an area
-  volume let it through, and `NavMeshQuery.closestPointOnPoly` at 1e20
-  dereferenced null.
+- A pillar or a gap one cell wide is cut out of the ground. Recast took so small
+  a hole for an outline, left it apart from the region round it, and the
+  polygons went over it. **A level baked by 0.1.1 can come out with other
+  polygons now** where it has such holes: bake it again rather than expect the
+  same bytes.
+- An outline is joined to its holes by a line that crosses nothing. The test
+  left out the wrong edges, and past some number of holes named them by memory
+  nobody had written, so a region with several holes could be given an outline
+  that crosses itself, and not the same one twice.
+- A mesh of more than 65,535 edges knows every polygon's neighbours. They were
+  numbered in sixteen bits, and polygons past that were left without some, so no
+  path crossed there.
+- `HeightfieldLayerSet.init` refuses a field with more than 63 floors over one
+  another in a cell, as it says, with `error.BakeFailed`. It left the rest out
+  of the test that keeps them in different layers.
+- Removing a vertex whose polygons leave an outline of two corners no longer
+  reads past it. No traced contour was seen to do so.
 - An area volume that reaches far past the field marks what it covers. Its far
   side overflowed an `int`, and it marked nothing.
 - A tile that could not number its own contents is `error.InvalidArgument`: one
