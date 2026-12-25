@@ -8,6 +8,54 @@ not express, so a port has the reason and not only the diff.
 
 ## [Unreleased]
 
+### Security
+
+0.1.1 and 0.1.0 could be made to read or write memory that was not theirs, or
+to stop, by the ground a host bakes and by the bytes of a tile cache layer. If
+either comes from outside, a map a player made or a downloaded level, update.
+From the ground:
+- `PolyMesh.bake` and `PolyMesh.bakeTile` with the `monotone` or the `layers`
+  partition, `CompactHeightfield.buildRegions` with either and
+  `HeightfieldLayerSet.init` wrote past the end of a heap array. It had room
+  for as many runs of connected ground in a row as the row has cells, and a row
+  has runs on every floor: several floors under one another, with steps between
+  their cells or, for a bake, stripes of different areas, are enough. The
+  default partition, `watershed`, has no such array.
+- `polyMeshBuildDetail` read outside the field when the mesh reached past it. It
+  refuses such a mesh, as `error.InvalidArgument`.
+- `CompactHeightfield.setSpans` refuses a connection to a span the neighbour
+  cell does not have, a region the field does not have, and a region in the
+  field's border. Each sent a later stage reading outside the field.
+
+From a layer's bytes, through `TileCache.addTile`,
+`TileCacheLayer.initFromBytes` and what is built of them:
+- A tile cache layer whose cells claim a connection off its grid is refused
+  wherever it enters: `buildTileCacheLayer` returns `error.InvalidArgument`,
+  and `TileCacheLayer.initFromBytes` and `TileCache.addTile` return
+  `error.BadFormat`. Upstream's contour walk follows a connection with no
+  bounds test, so building such a layer read past the layer's buffers. A
+  layer from bytes is also held to the header checks `buildTileCacheLayer`
+  makes, which `addTile` never applied; `addTile` now decompresses the layer
+  once to check it.
+- A compressed layer of one cell builds. Upstream's contour walk stopped after
+  width × height steps where one cell needs five, left no vertex and divided by
+  their number, so sixty bytes a host loaded could stop the process. The same
+  short limit cut open the contour of any layer narrower than five cells and of
+  any region that winds. An outline is now walked to its end and has the room
+  that takes, so a tile cache can give such a tile more ground than it did.
+  What still refuses a layer, with `error.BufferTooSmall`, is one that runs out
+  of numbers, at `TileCacheContourSet.init` and `TileCachePolyMesh.init`.
+- A tile cache layer in which the polygons round a vertex leave no outline no
+  longer reads past an array when that vertex is removed.
+- `TileCacheLayer.buildRegions`, and with it every tile cache build, keeps all
+  the neighbours of a region. A region that touched more than sixteen others,
+  as ground along a railing does, wrote past an array.
+- `TileCacheContourSet.init` answers `error.NotFound` for a layer whose
+  regions were never built, or whose last `buildRegions` failed. It sized an
+  array for no regions and wrote past it. Drawing such a layer's regions is
+  refused the same way, and `TileCacheLayer.regions` answers for a layer that
+  has none.
+
 ### Breaking
 
 - `PolyRef`, `TileRef`, `CompressedTileRef`, `ObstacleRef`, `AgentRef` and
@@ -38,14 +86,16 @@ not express, so a port has the reason and not only the diff.
   answer.
 - `PathCorridor.OffMeshMove` holds `from` and `connection`, optional
   references, where `refs` held two integers that were 0 when nothing moved.
-- `FileIO` is `FileIo` and `DebugDraw.gridXZ` is `gridXz`, as `vertexXyz`
-  already was.
-- Builds on Zig 0.17.1, which `build.zig.zon` now requires. The wrapper walks
-  0.17's reflection lists and `main` takes `std.process.Init`.
+- Builds on Zig 0.17.1, which `build.zig.zon` now requires.
+- `ffi/zrecast.h` includes `zrecast_version.h`, which the build writes from the
+  package's version and installs beside it: a host that copies the one copies
+  the other. `ZRC_VERSION_MAJOR` and its two are defined there.
 - The build options are gone, and with them `zrecast.options`: `shared`,
   `enable_asserts` and `sanitize_c`. The library is static and keeps Recast's
   and Detour's asserts in Debug alone; `assertsEnabled` says which build it is.
   Two dependents asking for different options were two copies of the package.
+  Nothing takes their place: a host that wants a shared library links this one
+  into its own, and no option keeps the asserts in a release build.
 - `sanitize_c` was also on by default in Debug, which handed a consumer who
   forgot to forward `optimize` a link failure naming a `__ubsan` symbol.
 - `ffi/zrecast.h` no longer reads `ZRECAST_SHARED`: `ZRC_API` marks an entry
@@ -79,7 +129,9 @@ not express, so a port has the reason and not only the diff.
 - `setAllocator` and `NavMeshQuery.slicedFindPathCancel` return `void`. The
   boundary refuses only a bridge missing a function and a query never made,
   and the Zig side can pass neither.
-- These take the `*zrecast.Failure`, as do the methods in the next entry:
+- These take the `*zrecast.Failure`, as do the methods in the next entry, those
+  of `NavMesh`, `HeightfieldLayerSet`, `TileCache` and its layers, contours and
+  meshes that can be refused, and the functions outside a type that can:
   `AvoidanceDebug.addSample`,
   `AvoidanceDebug.init`, `AvoidanceDebug.normalize`, `AvoidanceDebug.reset`,
   `AvoidanceDebug.sampleAt`, `AvoidanceDebug.sampleCount`,
@@ -137,30 +189,33 @@ not express, so a port has the reason and not only the diff.
   fail takes a `*zrecast.Failure`, those that took a `u32` or `u64` reference
   take the typed one, and those that took a `*const Filter` take a
   `QueryFilter`: `NavMeshQuery.closestPointOnPoly`,
-  `NavMeshQuery.closestPointOnPolyBoundary`, `NavMeshQuery.deinit`,
+  `NavMeshQuery.closestPointOnPolyBoundary`,
   `NavMeshQuery.findDistanceToWall`, `NavMeshQuery.findLocalNeighbourhood`,
   `NavMeshQuery.findNearestPoly`, `NavMeshQuery.findNode`,
   `NavMeshQuery.findNodes`, `NavMeshQuery.findPath`,
   `NavMeshQuery.findPolysAroundCircle`, `NavMeshQuery.findPolysAroundShape`,
   `NavMeshQuery.findRandomPoint`, `NavMeshQuery.findRandomPointAroundCircle`,
-  `NavMeshQuery.findStraightPath`, `NavMeshQuery.handle`, `NavMeshQuery.init`,
+  `NavMeshQuery.findStraightPath`, `NavMeshQuery.init`,
   `NavMeshQuery.isInClosedList`, `NavMeshQuery.isValidPolyRef`,
   `NavMeshQuery.moveAlongSurface`, `NavMeshQuery.nodeAt`,
   `NavMeshQuery.nodePoolInfo`, `NavMeshQuery.pathFromDijkstraSearch`,
   `NavMeshQuery.polyHeight`, `NavMeshQuery.polyWallSegments`,
   `NavMeshQuery.queryPolygons`, `NavMeshQuery.queryPolygonsBatched`,
-  `NavMeshQuery.raycast`, `NavMeshQuery.slicedFindPathActive`,
-  `NavMeshQuery.slicedFindPathFinalize`,
+  `NavMeshQuery.raycast`, `NavMeshQuery.slicedFindPathFinalize`,
   `NavMeshQuery.slicedFindPathFinalizePartial`,
   `NavMeshQuery.slicedFindPathInit`, `NavMeshQuery.slicedFindPathUpdate`,
-  `PathQueue.deinit`, `PathQueue.handle`, `PathQueue.init`,
+  `PathQueue.init`,
   `PathQueue.requestStatus`, `PathQueue.result`, `PathQueue.update`,
   `ProximityGrid.addItem`, `ProximityGrid.bounds`, `ProximityGrid.cellSize`,
-  `ProximityGrid.clear`, `ProximityGrid.deinit`, `ProximityGrid.handle`,
-  `ProximityGrid.init`, `ProximityGrid.itemCountAt`,
-  `ProximityGrid.queryItems`.
-- `Filter` and `defaultFilter` are gone, `QueryFilterDesc` and
-  `defaultFilterDesc` in their place, and `c.QueryFilter` is opaque: `Filter`,
+  `ProximityGrid.clear`, `ProximityGrid.init`, `ProximityGrid.itemCountAt`,
+  `ProximityGrid.queryItems`. These moved to it and are called as before:
+  `NavMeshQuery.deinit`, `NavMeshQuery.handle`,
+  `NavMeshQuery.slicedFindPathActive`, `PathQueue.deinit`, `PathQueue.handle`,
+  `ProximityGrid.deinit`, `ProximityGrid.handle`.
+- `Filter` and `defaultFilter` are gone. `QueryFilter.initDefault` makes the
+  filter a query takes where `defaultFilter` was passed to one, and
+  `QueryFilterDesc` and `defaultFilterDesc` are the plain values. `c.QueryFilter`
+  is opaque: `Filter`,
   `Filter.area_cost`, `Filter.exclude_flags`, `Filter.include_flags`,
   `c.AbiLayout`, `c.AbiLayout.query_filter_align`,
   `c.AbiLayout.query_filter_offset_area_cost`,
@@ -232,21 +287,6 @@ not express, so a port has the reason and not only the diff.
   `c.zrcPathCorridorOptimizeVisibility`, `c.zrcPathCorridorTrimInvalid`,
   `c.zrcPathQueueRequest`, `c.zrcPolyWallSegments`, `c.zrcQueryPolygons`,
   `c.zrcQueryPolygonsBatched`, `c.zrcRaycast`, `c.zrcSlicedFindPathInit`.
-- These names are what they were, apart from the entries above. In 0.1.1 they
-  led to two files that Zig 0.17 does not parse, so no tool compares them: `Allocator`, `BvNode`, `CompressedTileInfo`, `Compressor`,
-  `HeightfieldLayer`, `HeightfieldLayerSet`, `MeshProcess`,
-  `NavMeshParams`, `ObstacleInfo`, `ObstacleShape`, `ObstacleState`,
-  `OffMeshConnection`, `PolyInfo`, `PolyType`, `Range`, `Serialized`,
-  `TileAuthoring`, `TileCache`, `TileCacheBuildParams`,
-  `TileCacheContourInfo`, `TileCacheContourSet`, `TileCacheContourVertex`,
-  `TileCacheLayer`, `TileCacheLayerHeader`, `TileCacheParams`,
-  `TileCachePolyMesh`, `TileCachePolyMeshInfo`, `TileInfo`, `TileLayout`,
-  `TileLoc`, `c.ObstacleInfo.shape`, `c.ObstacleInfo.state`,
-  `c.TileAuthoring.connections`, `c.TileCacheBuildParams.connections`,
-  `c.TileCacheMeshProcess`, `c.zrcHeightfieldLayerAt`, `c.zrcNavMeshParams`,
-  `c.zrcTileCacheContourAt`, `c.zrcTileCacheCreate`,
-  `c.zrcTileCacheLayerBuild`, `c.zrcTileCacheLayerHeaderOf`,
-  `c.zrcTileCacheParams`, `c.zrcTileCachePolyMeshInfo`.
 
 ### Added
 
@@ -276,8 +316,8 @@ not express, so a port has the reason and not only the diff.
   OBJ, and the contour set and the compact heightfield to upstream's binary
   form and back, through `FileIo` — four hooks a host fills. No file is opened
   or named here, and the two reads create their container rather than filling a
-  caller's, so a failed read destroys a half-built one instead of handing it
-  over. `logBuildTimes` sends a build's twenty-five phase timings to a build
+  caller's. A hook that refuses fails the call, and a stream that ends early or
+  holds no dump is refused with nothing handed back. `logBuildTimes` sends a build's twenty-five phase timings to a build
   context's log hook.
 - One upstream name is declared and defined nowhere:
   `duDebugDrawHeightfieldLayersRegions`. The coverage record gained a verdict
@@ -334,14 +374,6 @@ not express, so a port has the reason and not only the diff.
 
 ### Fixed
 
-- A tile cache layer whose cells claim a connection off its grid is refused
-  wherever it enters: `buildTileCacheLayer` returns `error.InvalidArgument`,
-  and `TileCacheLayer.initFromBytes` and `TileCache.addTile` return
-  `error.BadFormat`. Upstream's contour walk follows a connection with no
-  bounds test, so building such a layer read past the layer's buffers. A
-  layer from bytes is also held to the header checks `buildTileCacheLayer`
-  makes, which `addTile` never applied; `addTile` now decompresses the layer
-  once to check it.
 - Tile state, a compressed layer and a layer header are read and written at
   any alignment. `storeTileState`, `restoreTileState`,
   `TileCacheLayer.initFromBytes` and `swapTileCacheHeaderEndian` handed the
@@ -364,14 +396,6 @@ not express, so a port has the reason and not only the diff.
   `Allocator` is copied. The object kept a pointer into the stack of the call
   that made it, so any `Allocator` but null was a use after free from the next
   call on.
-- A compressed layer of one cell builds. Upstream's contour walk stopped after
-  width × height steps where one cell needs five, left no vertex and divided by
-  their number, so sixty bytes a host loaded could stop the process. The same
-  short limit cut open the contour of any layer narrower than five cells and of
-  any region that winds. An outline is now walked to its end and has the room
-  that takes, so a tile cache can give such a tile more ground than it did.
-  What still refuses a layer, with `error.BufferTooSmall`, is one that runs out
-  of numbers, at `TileCacheContourSet.init` and `TileCachePolyMesh.init`.
 - `TileCache.init` survives running out of memory. The cache upstream had
   half made was destroyed through a null or uncleared tile array; it now
   reports `error.OutOfMemory` and gives everything back.
@@ -385,13 +409,11 @@ not express, so a port has the reason and not only the diff.
   where its far side overflowed an `int` and it could mark nothing.
 - A finite position past 1e18 is `error.InvalidArgument` in every call that
   takes one. The crowd, the corridor and the tile cache already refused it;
-  a query, the path queue, a geometry function or a debug draw let it through,
-  and `NavMeshQuery.closestPointOnPoly` at 1e20 dereferenced null.
-- `TileCacheContourSet.init` answers `error.NotFound` for a layer whose
-  regions were never built, or whose last `buildRegions` failed. It sized an
-  array for no regions and wrote past it. Drawing such a layer's regions is
-  refused the same way, and `TileCacheLayer.regions` answers for a layer that
-  has none.
+  a query, the path queue, a geometry function, a triangle mesh or an area
+  volume let it through, and `NavMeshQuery.closestPointOnPoly` at 1e20
+  dereferenced null.
+- An area volume that reaches far past the field marks what it covers. Its far
+  side overflowed an `int`, and it marked nothing.
 - A tile that could not number its own contents is `error.InvalidArgument`: one
   whose vertices, two per off-mesh connection with them, are more than sixteen
   bits number, or whose polygons are more than fifteen do. Forty thousand
@@ -407,9 +429,6 @@ not express, so a port has the reason and not only the diff.
 - `Crowd.updateDebug` records the agent it was asked for while another,
   removed in the middle of an off-mesh connection, is still crossing. It
   recorded the agent before it.
-- `CompactHeightfield.setSpans` refuses a connection to a span the neighbour
-  cell does not have, and a region the field does not have. Either sent the
-  next stage reading outside the field.
 - A tile cache no longer builds a tile outside the grid its navmesh was made
   with: `buildNavMeshTile`, `buildNavMeshTilesAt` and `update` are
   `error.InvalidArgument`, as `NavMesh.addTile` already refused such an image.
@@ -423,11 +442,6 @@ not express, so a port has the reason and not only the diff.
   returned `error.InvalidArgument` for a call with nothing wrong with it.
 - A compressed layer with an area id a polygon cannot carry is refused when it
   is built or added, not by each later rebuild of its tile.
-- A tile cache layer in which the polygons round a vertex leave no outline no
-  longer reads past an array when that vertex is removed.
-- `TileCacheLayer.buildRegions`, and with it every tile cache build, keeps all
-  the neighbours of a region. A region that touched more than sixteen others,
-  as ground along a railing does, wrote past an array.
 - A tile cache tile with a long outline builds in the square of its corners,
   not the cube, into the polygons it had.
 
