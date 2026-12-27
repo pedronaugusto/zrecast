@@ -3283,6 +3283,55 @@ fn anyLayer(seeds: *LayerSeeds, case: *shakedown.Case) !void {
     try cache.removeTile(ref, &failure);
 }
 
+/// `StoreCodec`, whose decompressor gives `short` bytes fewer than it was asked for and says so, or fails with `says`.
+const FaultyCodec = struct {
+    var short: i32 = 0;
+    var says: c.Result = .ok;
+
+    fn decompress(user: ?*anyopaque, compressed: [*]const u8, compressed_size: i32, out: [*]u8, max_out: i32, out_size: *i32) callconv(.c) c.Result {
+        const result = StoreCodec.decompress(user, compressed, compressed_size - short, out, max_out, out_size);
+        return if (says != .ok) says else result;
+    }
+
+    fn compressor() zrecast.Compressor {
+        var made = StoreCodec.compressor();
+        made.decompress = decompress;
+        return made;
+    }
+};
+
+test "a layer whose grids come out short, or not at all, is refused however it arrives" {
+    var failure: zrecast.Failure = .{};
+    const seeds = try LayerSeeds.init();
+    defer seeds.deinit();
+    zrecast.setAllocator(std.testing.allocator);
+    defer zrecast.resetAllocator();
+    FaultyCodec.short = 0;
+    FaultyCodec.says = .ok;
+    defer FaultyCodec.short = 0;
+    defer FaultyCodec.says = .ok;
+
+    const bytes = seeds.layers[0];
+    var codec = FaultyCodec.compressor();
+    const cache = try zrecast.TileCache.init(seeds.params, &codec, null, .{ .process = WalkableFlags.process }, &failure);
+    defer cache.deinit();
+
+    // The cells upstream leaves at zero where the codec wrote none read as a layer like any other.
+    for ([_]struct { i32, c.Result, zrecast.Error }{
+        .{ 1, .ok, zrecast.Error.BadFormat },
+        .{ 0, .bad_format, zrecast.Error.BadFormat },
+        .{ 0, .query_failed, zrecast.Error.BadFormat },
+        .{ 0, .out_of_memory, zrecast.Error.OutOfMemory },
+    }) |fault| {
+        FaultyCodec.short, FaultyCodec.says, const refused = fault;
+        try expectRefusal(refused, &failure, cache.addTile(.init(bytes), &failure));
+        try expectRefusal(refused, &failure, zrecast.TileCacheLayer.initFromBytes(&codec, null, .init(bytes), &failure));
+    }
+    FaultyCodec.short = 0;
+    FaultyCodec.says = .ok;
+    _ = try cache.addTile(.init(bytes), &failure);
+}
+
 test "any bytes as a compressed layer are refused, or decompress and build whole" {
     var seeds = try LayerSeeds.init();
     defer seeds.deinit();

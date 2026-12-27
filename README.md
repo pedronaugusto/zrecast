@@ -185,7 +185,7 @@ so no third-party meshes are shipped. `bay probe` breaks each invariant in
 | **1** | declared upstream and defined nowhere (`UNDEFINED`), so no host can call it |
 | **1169** | assertions in the standalone C smoke test |
 | **30** | recastnavigation translation units `build.zig` compiles |
-| **101** | invariants `bay probe` mutates, each with the test that must notice |
+| **102** | invariants `bay probe` mutates, each with the test that must notice |
 <!-- END GENERATED -->
 
 `bay measurements` recomputes those from the tree, and the gate fails if the

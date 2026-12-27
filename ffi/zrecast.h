@@ -3076,6 +3076,10 @@ typedef struct ZrcTileCacheCompressor {
   /// negative before it reaches here: upstream computes it as a subtraction
   /// that goes below zero for a short buffer. It is 0 for a layer that is a
   /// header alone. See docs/design.md.
+  ///
+  /// `*out_size` is how many bytes came out. Any other number than the layer's
+  /// three grids hold, or any result but ZRC_OK, refuses the layer with
+  /// ZRC_ERR_BAD_FORMAT; ZRC_ERR_OUT_OF_MEMORY is passed on as it is.
   ZrcResult (*decompress)(void* user, const uint8_t* compressed,
                           int32_t compressed_size, uint8_t* buffer,
                           int32_t max_buffer_size, int32_t* out_size);

@@ -334,9 +334,18 @@ dtStatus HostCompressor::compress(const unsigned char* buffer, const int bufferS
 dtStatus HostCompressor::decompress(const unsigned char* compressed,
                                     const int compressedSize, unsigned char* buffer,
                                     const int maxBufferSize, int* bufferSize) {
+  int produced = 0;
   const ZrcResult result = hooks_.decompress(hooks_.user, compressed, compressedSize,
-                                             buffer, maxBufferSize, bufferSize);
-  return result == ZRC_OK ? DT_SUCCESS : DT_FAILURE;
+                                             buffer, maxBufferSize, &produced);
+  *bufferSize = produced;
+  if (result == ZRC_ERR_OUT_OF_MEMORY) return DT_FAILURE | DT_OUT_OF_MEMORY;
+  // Upstream drops the length it gets back, and what the codec left unwritten
+  // reads as cells of zero. The room it gives is for four grids, the last for
+  // regions, which no layer stores (DetourTileCacheBuilder.cpp:2124,
+  // 2186): a whole layer is the other three. The magic's bit is the one that
+  // stands for bytes that are not a layer.
+  if (result != ZRC_OK || produced != maxBufferSize / 4 * 3) return DT_FAILURE | DT_WRONG_MAGIC;
+  return DT_SUCCESS;
 }
 
 HostTileCacheAlloc::HostTileCacheAlloc(const ZrcTileCacheAllocator* hooks)

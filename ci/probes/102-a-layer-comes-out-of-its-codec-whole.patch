@@ -1,0 +1,12 @@
+# expect: a layer whose grids come out short, or not at all, is refused however it arrives
+--- a/ffi/zrecast_tilecache.cpp
++++ b/ffi/zrecast_tilecache.cpp
+@@ -344,7 +344,7 @@
+   // regions, which no layer stores (DetourTileCacheBuilder.cpp:2124,
+   // 2186): a whole layer is the other three. The magic's bit is the one that
+   // stands for bytes that are not a layer.
+-  if (result != ZRC_OK || produced != maxBufferSize / 4 * 3) return DT_FAILURE | DT_WRONG_MAGIC;
++  if (result != ZRC_OK) return DT_FAILURE | DT_WRONG_MAGIC;
+   return DT_SUCCESS;
+ }
+ 

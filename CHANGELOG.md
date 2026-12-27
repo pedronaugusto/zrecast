@@ -8,6 +8,14 @@ not express, so a port has the reason and not only the diff.
 
 ## [Unreleased]
 
+### Fixed
+
+- A compressed layer whose grids came out of the host's codec short was taken,
+  and the cells the codec left out read as zero. `TileCache.addTile` and
+  `TileCacheLayer.initFromBytes` refuse it with `error.BadFormat`. A codec that
+  fails is refused with `error.BadFormat` too, as documented, where it was
+  `error.QueryFailed`, and one out of memory with `error.OutOfMemory`.
+
 ## [0.2.0] - 2026-12-25
 
 ### Breaking
