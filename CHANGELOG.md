@@ -8,6 +8,18 @@ not express, so a port has the reason and not only the diff.
 
 ## [Unreleased]
 
+### Breaking
+
+- `Failure`, `Image` and the reference types are aegis 0.6.0's
+  types; their members are what they were. A program that hands these to aegis
+  itself pins the same version of it.
+
+### Changed
+
+- Pins aegis 0.6.0 and retrofit 0.2.1. Development on preflight 0.27.1 and
+  shakedown 0.10.1.
+- The README's example is a whole program, and prints what it found.
+
 ### Fixed
 
 - A compressed layer whose grids came out of the host's codec short was taken,

@@ -333,7 +333,9 @@ pub fn dev(b: *std.Build, tools: type) void {
                 .imports = &.{.{ .name = "zrecast", .module = package.module("zrecast") }},
             }),
         });
-        examples_step.dependOn(&b.addRunArtifact(example).step);
+        const run = b.addRunArtifact(example);
+        run.expectStdOutEqual("2 corners, the last at { 8, 0.2, 8 }\n");
+        examples_step.dependOn(&run.step);
         check_step.dependOn(&example.step);
     }
     test_step.dependOn(examples_step);
@@ -369,6 +371,12 @@ pub fn dev(b: *std.Build, tools: type) void {
         determinism.addArtifactArg2(suite(b, p, patched, resolved, .debug, b.fmt("zrecast-tests-{s}", .{entry.triple}), .{ .asserts = true }, &.{}), .{});
     }
 
+    // The build a consumer gets, fetching nothing.
+    preflight.addConsumerCheck(b, p, .{
+        .package = "zrecast",
+        .program = p.path("ci/consumer.zig"),
+    });
+
     // The hardened tier fuzzes the properties in src/integration_test.zig,
     // in the sanitized arm alone (`test-ubsan`); zrecast runs no threads of its own.
     preflight.addCi(b, p, .{
@@ -381,11 +389,6 @@ pub fn dev(b: *std.Build, tools: type) void {
             .target = target,
             .optimize = optimize,
         },
-    });
-    // The build a consumer gets, fetching nothing.
-    preflight.addConsumerCheck(b, p, .{
-        .package = "zrecast",
-        .program = p.path("ci/consumer.zig"),
     });
 }
 
@@ -505,7 +508,7 @@ const example_sources = [_][]const u8{
 };
 
 /// The repository checks: each is built, its tests run, then it runs over the
-/// tree from the repository root. ci/preflight.json runs each as an extra check.
+/// tree from the repository root. ci/preflight.json names each under `checks`.
 const checks = [_]struct { name: []const u8, source: []const u8 }{
     .{ .name = "check-comments", .source = "ci/comments.zig" },
     .{ .name = "check-ignored", .source = "ci/ignored.zig" },

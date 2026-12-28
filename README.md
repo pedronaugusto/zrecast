@@ -7,73 +7,42 @@ compiled with only the defect fixes in `patches/recastnavigation` applied.
 
 ## Usage
 
-The block below is a region of [`examples/usage.zig`](examples/usage.zig),
-which the tests build and run; the gate fails if this copy has drifted from
-it.
+The block below is [`examples/usage.zig`](examples/usage.zig), which the tests
+build, run and compare the output of; the gate fails if this copy has drifted
+from it.
 
 <!-- BEGIN GENERATED zig build docs -- usage -->
 ```zig
+const std = @import("std");
 const zrecast = @import("zrecast");
 
-zrecast.setAllocator(gpa);
-defer zrecast.resetAllocator();
+pub fn main(init: std.process.Init) !void {
+    var failure: zrecast.Failure = .{}; // which call was refused, and why
+    // The cook: triangles in, right-handed with Y up, and bytes out.
+    const floor = [_]f32{ -10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10 };
+    const poly = try zrecast.PolyMesh.bake(zrecast.defaultConfig(), .{ .verts = &floor, .tris = &.{ 0, 2, 1, 0, 3, 2 } }, null, null, &failure);
+    defer poly.deinit();
+    const baked = try zrecast.NavMesh.initFromPolyMesh(poly, null, &failure);
+    defer baked.deinit();
+    const image = try baked.serialize(&failure);
+    defer image.deinit();
 
-// Every call that can fail is given a `Failure`; a refusal leaves a frame
-// on it naming the call and the result, and success leaves nothing.
-var failure: zrecast.Failure = .{};
-
-// In the cook: geometry in, bytes out. `log` is optional, and the
-// difference between a diagnosable failure and a bare error code.
-var log: [1024]u8 = undefined;
-const poly = try zrecast.PolyMesh.bake(zrecast.defaultConfig(), .{
-    .verts = &level_verts, // 3 floats per vertex, right-handed, Y up
-    .tris = &level_indices, // 3 indices per triangle
-}, null, &log, &failure);
-defer poly.deinit();
-
-const baked = try zrecast.NavMesh.initFromPolyMesh(poly, null, &failure);
-defer baked.deinit();
-const image = try baked.serialize(&failure);
-defer image.deinit();
-// ...write `image.bytes` wherever the pipeline puts build artefacts.
-
-// In the game: bytes in, answers out.
-const mesh = try zrecast.NavMesh.initFromBytes(.init(image.bytes), &failure);
-defer mesh.deinit();
-const query = try zrecast.NavMeshQuery.init(mesh, 2048, &failure);
-defer query.deinit();
-
-const filter = try zrecast.QueryFilter.initDefault(&failure);
-defer filter.deinit();
-const extents = [3]f32{ 2, 4, 2 };
-const from = try query.findNearestPoly(agent_pos, extents, filter, &failure);
-const to = try query.findNearestPoly(target_pos, extents, filter, &failure);
-if (from.ref == null or to.ref == null) return error.OffMesh;
-
-var corridor: [256]zrecast.PolyRef = undefined;
-const path = try query.findPath(
-    from.ref.?,
-    to.ref.?,
-    from.point,
-    to.point,
-    filter,
-    &corridor,
-    &failure,
-);
-
-var corners: [64][3]f32 = undefined;
-const walk = try query.findStraightPath(
-    from.point,
-    to.point,
-    corridor[0..path.len],
-    .{},
-    &corners,
-    null,
-    null,
-    &failure,
-);
-// Walk `corners[0..walk.len]`; `path.partial` says the goal was out of
-// reach and the corridor stops at the closest polygon instead.
+    // The game: bytes in, answers out.
+    const mesh = try zrecast.NavMesh.initFromBytes(.init(image.bytes), &failure);
+    defer mesh.deinit();
+    const query = try zrecast.NavMeshQuery.init(mesh, 2048, &failure);
+    defer query.deinit();
+    const filter = try zrecast.QueryFilter.initDefault(&failure);
+    defer filter.deinit();
+    const from = try query.findNearestPoly(.{ -8, 0, -8 }, .{ 2, 4, 2 }, filter, &failure);
+    const to = try query.findNearestPoly(.{ 8, 0, 8 }, .{ 2, 4, 2 }, filter, &failure);
+    var corridor: [256]zrecast.PolyRef = undefined;
+    const path = try query.findPath(from.ref.?, to.ref.?, from.point, to.point, filter, &corridor, &failure);
+    var corners: [64][3]f32 = undefined;
+    const walk = try query.findStraightPath(from.point, to.point, corridor[0..path.len], .{}, &corners, null, null, &failure);
+    var stdout = std.Io.File.stdout().writer(init.io, &.{});
+    try stdout.interface.print("{d} corners, the last at {any}\n", .{ walk.len, corners[walk.len - 1] });
+}
 ```
 <!-- END GENERATED -->
 
@@ -82,7 +51,7 @@ const walk = try query.findStraightPath(
 Requires Zig 0.17.1 and libc:
 
 ```sh
-zig fetch --save git+https://github.com/pedronaugusto/zrecast#main
+zig fetch --save git+https://github.com/pedronaugusto/zrecast#v0.2.0
 ```
 
 Then in `build.zig`:

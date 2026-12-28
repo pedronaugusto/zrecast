@@ -2091,7 +2091,7 @@ const Captured = struct {
 /// Writes `files`, each a path and its contents, under `dir`.
 fn plant(dir: Io.Dir, files: []const [2][]const u8) !void {
     for (files) |f| {
-        if (std.fs.path.dirname(f[0])) |parent| try dir.createDirPath(testing.io, parent);
+        if (std.Io.Dir.path.dirname(f[0])) |parent| try dir.createDirPath(testing.io, parent);
         try dir.writeFile(testing.io, .{ .sub_path = f[0], .data = f[1] });
     }
 }

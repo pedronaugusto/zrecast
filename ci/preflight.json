@@ -1,8 +1,6 @@
 {
   "site": {"description": "Bindings for Recast and Detour: navmesh baking, queries, crowds and tile caches", "category": "graphics", "license": "MIT"},
   "policy": "family",
-  "sources": ["src"],
-  "test_roots": ["src/zrecast.zig"],
   "test_dependencies": ["shakedown", "zrecast_h", "zrecast_variant"],
   "shipped": {
     "docs": "the design record: README.md links it, and comments in the sources and the header cite it by name",
@@ -15,19 +13,13 @@
     "zig build docs -- usage": {
       "source": "examples/usage.zig",
       "region": "usage",
-      "imports": ["zrecast"]
+      "imports": []
     },
     "zig build measurements": {
       "command": ["zig", "build", "measurements"]
     }
   },
-  "extra_checks": [
-    ["zig", "build", "check-consumer"],
-    ["zig", "build", "check-comments"],
-    ["zig", "build", "check-coverage"],
-    ["zig", "build", "check-ignored"],
-    ["zig", "build", "check-numbers"]
-  ],
+  "checks": ["check-comments", "check-coverage", "check-ignored", "check-numbers"],
   "fuzz": {
     "parsers": [
       "initFromBytes",
@@ -39,14 +31,6 @@
       "swapTileCacheHeaderEndian",
       "readContourSet",
       "readCompactHeightfield"
-    ]
-  },
-  "glint": {
-    "rules": [
-      {"id": "P003", "level": "gate"},
-      {"id": "Z026", "level": "gate"},
-      {"id": "A001", "level": "gate"},
-      {"id": "A004", "level": "gate"}
     ]
   }
 }
