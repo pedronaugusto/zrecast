@@ -8,6 +8,8 @@ not express, so a port has the reason and not only the diff.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Breaking
 
 - `Failure`, `Image` and the reference types are aegis 0.6.0's

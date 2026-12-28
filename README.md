@@ -51,7 +51,7 @@ pub fn main(init: std.process.Init) !void {
 Requires Zig 0.17.1 and libc:
 
 ```sh
-zig fetch --save git+https://github.com/pedronaugusto/zrecast#v0.2.0
+zig fetch --save git+https://github.com/pedronaugusto/zrecast#v0.3.0
 ```
 
 Then in `build.zig`:
