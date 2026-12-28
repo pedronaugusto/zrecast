@@ -724,6 +724,7 @@ patched; it is in [Known upstream behaviour](#known-upstream-behaviour).
 | `0021` | `seedArrayWithPolyCenter` asserted that the field has ground at a corner of the polygon (`RecastMeshDetail.cpp:925`), and without asserts read before the field's spans and wrote before the polygon's heights where it has none. |
 | `0022` | `calcAreaOfPolygon2D` halves and rounds the area whose sign tells a hole from an outline (`RecastContour.cpp:462`), so a hole of one cell was no hole: the polygons covered what stood in it. |
 | `0023` | `setCorridor` asserted a path shorter than its buffer (`DetourPathCorridor.cpp:515`), where it documents and copies one as long, so a full path stopped a build with asserts. |
+| `0024` | `raycast` stepped from polygon to polygon with nothing to end it but the ray or a wall (`DetourNavMeshQuery.cpp:2513`), so in a tile whose bytes make a polygon its own neighbour, or two each other's across every edge, it never returned; the property over any bytes as a tile found it. |
 
 ### Compile-time configuration
 

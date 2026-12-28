@@ -22,6 +22,9 @@ not express, so a port has the reason and not only the diff.
 
 ### Fixed
 
+- `NavMeshQuery.raycast` never returned in a tile whose polygons lead back to
+  one another, which bytes from elsewhere can hold. The ray ends there as at a
+  wall. Path following and crowds cast such rays too.
 - A compressed layer whose grids came out of the host's codec short was taken,
   and the cells the codec left out read as zero. `TileCache.addTile` and
   `TileCacheLayer.initFromBytes` refuse it with `error.BadFormat`. A codec that

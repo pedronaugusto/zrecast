@@ -2524,8 +2524,15 @@ fn anyTile(seeds: *const TileSeeds, case: *shakedown.Case) !void {
     if (query.findNearestPoly(centre, .{ 10, 10, 10 }, filter, &failure)) |near| {
         if (near.ref) |poly| {
             var corridor: [64]zrecast.PolyRef = undefined;
-            _ = query.findPath(poly, poly, near.point, centre, filter, &corridor, &failure) catch {};
-            _ = query.raycast(poly, near.point, centre, filter, .{}, null, null, &failure) catch {};
+            var points: [64][3]f32 = undefined;
+            for ([_][3]f32{ centre, bounds[0], bounds[1] }) |goal| {
+                if (query.findPath(poly, poly, near.point, goal, filter, &corridor, &failure)) |path| {
+                    _ = query.findStraightPath(near.point, goal, corridor[0..path.len], .{}, &points, null, null, &failure) catch {};
+                } else |_| {}
+                _ = query.raycast(poly, near.point, goal, filter, .{}, null, null, &failure) catch {};
+                _ = query.moveAlongSurface(poly, near.point, goal, filter, null, &failure) catch {};
+            }
+            _ = query.findDistanceToWall(poly, near.point, 100, filter, &failure) catch {};
         }
     } else |_| {}
     try mesh.removeTile(ref, &failure);
@@ -4642,6 +4649,77 @@ test "moveAlongSurface slides along the wall instead of through it" {
     for (moved.position, again.position) |a, b| {
         try std.testing.expectApproxEqAbs(a, b, 1e-5);
     }
+}
+
+test "a ray ends in a tile whose polygons lead back to one another" {
+    var failure: zrecast.Failure = .{};
+    const gpa = std.testing.allocator;
+    zrecast.setAllocator(gpa);
+    defer zrecast.resetAllocator();
+    const poly = try bakeFixture(null);
+    defer poly.deinit();
+    const baked = try zrecast.NavMesh.initFromPolyMesh(poly, null, &failure);
+    defer baked.deinit();
+    const image = try baked.serialize(&failure);
+    defer image.deinit();
+    const bytes = try gpa.alloc(u8, image.bytes.len);
+    defer gpa.free(bytes);
+    const filter = try zrecast.QueryFilter.initDefault(&failure);
+    defer filter.deinit();
+
+    // dtPoly: a link, six corners, six neighbours numbered from 1, flags, and
+    // the count of corners.
+    const header = 100;
+    const vert_count: usize = @intCast(std.mem.readInt(i32, image.bytes[28..][0..4], .little));
+    const poly_count: usize = @intCast(std.mem.readInt(i32, image.bytes[24..][0..4], .little));
+    const polys = image.bytes[header + 12 * vert_count ..][0 .. 32 * poly_count];
+    const Ground = struct {
+        verts: []const u8,
+        polys: []const u8,
+
+        fn short(ground: @This(), of: usize, at: usize) u16 {
+            return std.mem.readInt(u16, ground.polys[32 * of + at ..][0..2], .little);
+        }
+
+        fn centre(ground: @This(), of: usize) [3]f32 {
+            const corners = ground.polys[32 * of + 30];
+            var sum: [3]f32 = @splat(0);
+            for (0..corners) |corner| for (&sum, 0..) |*axis, i| {
+                axis.* += @bitCast(std.mem.readInt(u32, ground.verts[12 * @as(usize, ground.short(of, 4 + 2 * corner)) + 4 * i ..][0..4], .little));
+            };
+            for (&sum) |*axis| axis.* /= @floatFromInt(corners);
+            return sum;
+        }
+    };
+    const ground: Ground = .{ .verts = image.bytes[header..], .polys = polys };
+
+    var rays: usize = 0;
+    for (0..poly_count) |from| for (0..polys[32 * from + 30]) |edge| {
+        const neighbour = ground.short(from, 16 + 2 * edge);
+        if (neighbour == 0) continue;
+        // Itself, then the two of them each other's.
+        for ([_]usize{ from, neighbour - 1 }) |to| {
+            @memcpy(bytes, image.bytes);
+            const written = bytes[header + 12 * vert_count ..];
+            for (0..polys[32 * from + 30]) |i| std.mem.writeInt(u16, written[32 * from + 16 + 2 * i ..][0..2], @intCast(to + 1), .little);
+            for (0..polys[32 * to + 30]) |i| std.mem.writeInt(u16, written[32 * to + 16 + 2 * i ..][0..2], @intCast(from + 1), .little);
+            const mesh = try zrecast.NavMesh.initFromBytes(.init(bytes), &failure);
+            defer mesh.deinit();
+            const query = try zrecast.NavMeshQuery.init(mesh, 64, &failure);
+            defer query.deinit();
+
+            const start = ground.centre(from);
+            const through = ground.centre(neighbour - 1);
+            var end = start;
+            for (&end, through) |*axis, other| axis.* += (other - axis.*) * 100;
+            const near = try query.findNearestPoly(start, search_extents, filter, &failure);
+            const cast = try query.raycast(near.ref.?, near.point, end, filter, .{}, null, null, &failure);
+            try std.testing.expect(cast.hit.hit);
+            try std.testing.expect(cast.hit.t > 0 and cast.hit.t < 1);
+            rays += 1;
+        }
+    };
+    try std.testing.expect(rays >= 2);
 }
 
 test "a raycast stops at the wall and passes through open ground" {

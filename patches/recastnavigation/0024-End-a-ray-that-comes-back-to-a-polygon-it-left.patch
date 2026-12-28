@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pedro Augusto <16762743+pedronaugusto@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 02:40:00 +0000
+Subject: [PATCH] End a ray that comes back to a polygon it left
+
+dtNavMeshQuery::raycast steps from polygon to polygon until the ray ends or
+finds no neighbour. The step from a polygon depends on nothing but the polygon,
+so where neighbours lead back to one another the ray went round for ever. A
+tile whose polygon names itself as its neighbour is enough.
+
+It now keeps one polygon it passed, moved up after 1, 2, 4, 8 steps and so on,
+and ends at that one: a hit at the furthest point reached, as where a polygon
+does not meet the ray.
+
+Evidence: zrecast's src/integration_test.zig, "a ray ends in a tile whose
+polygons lead back to one another"; without this patch it does not end. The
+property over any bytes as a tile found it (measured, 2026-12-28).
+---
+ Detour/Source/DetourNavMeshQuery.cpp | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/Detour/Source/DetourNavMeshQuery.cpp b/Detour/Source/DetourNavMeshQuery.cpp
+index a059289..6ab64db 100644
+--- a/Detour/Source/DetourNavMeshQuery.cpp
++++ b/Detour/Source/DetourNavMeshQuery.cpp
+@@ -2526,6 +2526,11 @@ dtStatus dtNavMeshQuery::raycast(dtPolyRef startRef, const float* startPos, cons
+ 	if (prevRef)
+ 		m_nav->getTileAndPolyByRefUnsafe(prevRef, &prevTile, &prevPoly);
+ 
++	// A polygon passed on the way, moved up after 1, 2, 4, 8... steps.
++	dtPolyRef passedRef = startRef;
++	unsigned int passedSteps = 0;
++	unsigned int passedLimit = 1;
++
+ 	while (curRef)
+ 	{
+ 		// Cast ray against current polygon.
+@@ -2690,6 +2695,20 @@ dtStatus dtNavMeshQuery::raycast(dtPolyRef startRef, const float* startPos, cons
+ 			return status;
+ 		}
+ 
++		if (nextRef == passedRef)
++		{
++			// The step from a polygon depends on nothing but the polygon, so
++			// the ray goes round for ever. Keep the furthest t and report hit.
++			hit->pathCount = n;
++			return status;
++		}
++		if (++passedSteps == passedLimit)
++		{
++			passedRef = nextRef;
++			passedSteps = 0;
++			passedLimit *= 2;
++		}
++
+ 		// No hit, advance to neighbour polygon.
+ 		prevRef = curRef;
+ 		curRef = nextRef;
